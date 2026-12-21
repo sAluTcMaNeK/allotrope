@@ -1,6 +1,6 @@
 [package]
 name = "allotrope"
-version = "1.2.0"
+version = "0.1.2"
 description = "Convertisseur de fichiers tout-en-un, 100 % local"
 authors = ["sAluTcMaNeK"]
 license = "MIT"
