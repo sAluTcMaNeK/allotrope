@@ -4,6 +4,7 @@
 //! (en PNG, sans perte) qui les encode dans le format choisi et les enregistre :
 //! `export_pages_debut` → `export_pages_ajouter` (une fois par page) → `export_pages_fin`.
 
+use crate::tr;
 use crate::conversion::{creer_fichier_libre, encoder, nom_sans_extension, FormatImage};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -44,7 +45,7 @@ pub(crate) fn creer_dossier_libre(dossier: &Path, nom: &str) -> Result<PathBuf, 
         match std::fs::create_dir(&chemin) {
             Ok(()) => return Ok(chemin),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(format!("Impossible de créer le dossier : {e}")),
+            Err(e) => return Err(tr!("Impossible de créer le dossier : {e}", "Cannot create the folder: {e}")),
         }
     }
     unreachable!()
@@ -54,11 +55,11 @@ pub(crate) fn creer_dossier_libre(dossier: &Path, nom: &str) -> Result<PathBuf, 
 /// Renvoie le numéro de l'export, à rappeler pour chaque page.
 #[tauri::command]
 pub fn export_pages_debut(source: PathBuf, dossier: PathBuf, zip: bool) -> Result<u32, String> {
-    std::fs::create_dir_all(&dossier).map_err(|e| format!("Impossible de créer le dossier de destination : {e}"))?;
+    std::fs::create_dir_all(&dossier).map_err(|e| tr!("Impossible de créer le dossier de destination : {e}", "Cannot create the destination folder: {e}"))?;
     let base = format!("{} (pages)", nom_sans_extension(&source));
     let destination = if zip {
         let (chemin, fichier) =
-            creer_fichier_libre(&dossier, &base, "zip").map_err(|e| format!("Impossible de créer l'archive : {e}"))?;
+            creer_fichier_libre(&dossier, &base, "zip").map_err(|e| tr!("Impossible de créer l'archive : {e}", "Cannot create the archive: {e}"))?;
         Destination::Zip { archive: zip::ZipWriter::new(fichier), chemin }
     } else {
         Destination::Dossier(creer_dossier_libre(&dossier, &base)?)
@@ -74,7 +75,7 @@ fn format_page(nom: &str) -> Result<FormatImage, String> {
         "png" => Ok(FormatImage::Png),
         "jpeg" => Ok(FormatImage::Jpeg),
         "webp" => Ok(FormatImage::Webp),
-        autre => Err(format!("Format d'image inattendu : {autre}")),
+        autre => Err(tr!("Format d'image inattendu : {autre}", "Unexpected image format: {autre}")),
     }
 }
 
@@ -84,18 +85,18 @@ pub fn encoder_page(png: Vec<u8>, format: FormatImage, qualite: u8) -> Result<Ve
         return Ok(png);
     }
     let image = image::load_from_memory_with_format(&png, image::ImageFormat::Png)
-        .map_err(|e| format!("Image de la page illisible : {e}"))?;
+        .map_err(|e| tr!("Image de la page illisible : {e}", "Unreadable page image: {e}"))?;
     encoder(&image, format, qualite)
 }
 
 /// Ajoute une page à l'export, dans « page 001.jpg ».
 pub fn ajouter_page(export: u32, page: u32, format: FormatImage, octets: &[u8]) -> Result<(), String> {
     let mut exports = EXPORTS.lock().unwrap();
-    let export = exports.get_mut(&export).ok_or("Export inconnu ou déjà terminé")?;
+    let export = exports.get_mut(&export).ok_or_else(|| tr!("Export inconnu ou déjà terminé", "Unknown or already finished export"))?;
     let nom = format!("page {page:03}.{}", format.extension());
     match &mut export.destination {
         Destination::Dossier(dossier) => {
-            std::fs::write(dossier.join(&nom), octets).map_err(|e| format!("Échec de l'écriture de « {nom} » : {e}"))?;
+            std::fs::write(dossier.join(&nom), octets).map_err(|e| tr!("Échec de l'écriture de « {nom} » : {e}", "Failed to write “{nom}”: {e}"))?;
         }
         Destination::Zip { archive, .. } => {
             // Images déjà compressées : rangées telles quelles dans l'archive
@@ -113,11 +114,11 @@ pub fn ajouter_page(export: u32, page: u32, format: FormatImage, octets: &[u8]) 
 #[tauri::command]
 pub async fn export_pages_ajouter(requete: Request<'_>) -> Result<(), String> {
     let InvokeBody::Raw(png) = requete.body() else {
-        return Err("Image de la page manquante".into());
+        return Err(tr!("Image de la page manquante", "Missing page image"));
     };
     let entete = |nom: &str| requete.headers().get(nom).and_then(|v| v.to_str().ok()).map(str::to_owned);
-    let export: u32 = entete("export").and_then(|v| v.parse().ok()).ok_or("Numéro d'export manquant")?;
-    let page: u32 = entete("page").and_then(|v| v.parse().ok()).ok_or("Numéro de page manquant")?;
+    let export: u32 = entete("export").and_then(|v| v.parse().ok()).ok_or_else(|| tr!("Numéro d'export manquant", "Missing export number"))?;
+    let page: u32 = entete("page").and_then(|v| v.parse().ok()).ok_or_else(|| tr!("Numéro de page manquant", "Missing page number"))?;
     let format = format_page(&entete("format").unwrap_or_default())?;
     let qualite: u8 = entete("qualite").and_then(|v| v.parse().ok()).unwrap_or(85);
 
@@ -125,18 +126,18 @@ pub async fn export_pages_ajouter(requete: Request<'_>) -> Result<(), String> {
     let png = png.clone();
     let octets = tauri::async_runtime::spawn_blocking(move || encoder_page(png, format, qualite))
         .await
-        .map_err(|e| format!("Encodage interrompu : {e}"))??;
+        .map_err(|e| tr!("Encodage interrompu : {e}", "Encoding interrupted: {e}"))??;
     ajouter_page(export, page, format, &octets)
 }
 
 /// Termine l'export (ferme l'archive ZIP) et renvoie son emplacement.
 #[tauri::command]
 pub fn export_pages_fin(export: u32) -> Result<ResultatExport, String> {
-    let export = EXPORTS.lock().unwrap().remove(&export).ok_or("Export inconnu ou déjà terminé")?;
+    let export = EXPORTS.lock().unwrap().remove(&export).ok_or_else(|| tr!("Export inconnu ou déjà terminé", "Unknown or already finished export"))?;
     let chemin = match export.destination {
         Destination::Dossier(dossier) => dossier,
         Destination::Zip { archive, chemin } => {
-            archive.finish().map_err(|e| format!("Échec de l'écriture de l'archive : {e}"))?;
+            archive.finish().map_err(|e| tr!("Échec de l'écriture de l'archive : {e}", "Failed to write the archive: {e}"))?;
             chemin
         }
     };

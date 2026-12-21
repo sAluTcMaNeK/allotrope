@@ -6,10 +6,14 @@
 //!
 //! Organisation :
 //! - `lire_infos` lit les informations (durée, définition, codecs) qu'affiche `ffmpeg -i` ;
-//! - `arguments` construit la ligne de commande FFmpeg pour une opération (fonction pure, testable) ;
+//! - `arguments_conversion` et `arguments_compression` construisent la ligne de commande FFmpeg
+//!   (fonctions pures, testables) ;
+//! - `Recherche` compare le poids obtenu à la cible et corrige le réglage de l'essai suivant ;
 //! - `traiter_media` lance FFmpeg et envoie la progression à l'interface en temps réel.
 
+use crate::compression::{cible_pour_taux, nom_compresse};
 use crate::conversion::{creer_fichier_libre, extension_de, nom_sans_extension};
+use crate::tr;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -191,15 +195,15 @@ pub async fn infos(app: &AppHandle, chemin: &Path) -> Result<InfoMedia, String> 
     let sortie = app
         .shell()
         .sidecar("ffmpeg")
-        .map_err(|e| format!("FFmpeg introuvable : {e}"))?
+        .map_err(|e| tr!("FFmpeg introuvable : {e}", "FFmpeg not found: {e}"))?
         .args([OsString::from("-hide_banner"), "-nostdin".into(), "-i".into(), chemin.into()])
         .output()
         .await
-        .map_err(|e| format!("Impossible de lancer FFmpeg : {e}"))?;
+        .map_err(|e| tr!("Impossible de lancer FFmpeg : {e}", "Cannot start FFmpeg: {e}"))?;
     let texte = String::from_utf8_lossy(&sortie.stderr);
     let info = lire_infos(&texte);
     if info.codec_video.is_none() && info.codec_audio.is_none() {
-        return Err("Fichier audio ou vidéo illisible".into());
+        return Err(tr!("Fichier audio ou vidéo illisible", "Unreadable audio or video file"));
     }
     Ok(info)
 }
@@ -219,7 +223,7 @@ pub enum OperationMedia {
     Convertir {
         format: FormatMedia,
     },
-    /// `taux` de 5 (qualité maximale) à 95 (fichier le plus léger) ; `taille_cible` en octets ;
+    /// `taux` : réduction de poids voulue, en pourcentage ; `taille_cible` en octets ;
     /// `hauteur_max` en pixels (720 pour du 720p…).
     Compresser {
         taux: u8,
@@ -236,21 +240,8 @@ pub fn format_produit(operation: OperationMedia, extension_source: &str) -> Opti
     }
 }
 
-/// Débit audio (bits/s) des vidéos converties ou compressées.
-const DEBIT_AUDIO_VIDEO: u64 = 128_000;
-const DEBIT_AUDIO_VIDEO_LEGER: u64 = 96_000;
-
-/// Interpolation linéaire selon le taux de compression (5 → `debut`, 95 → `fin`).
-fn selon_taux(taux: u8, debut: f64, fin: f64) -> f64 {
-    let t = (taux.clamp(5, 95) as f64 - 5.0) / 90.0;
-    debut + (fin - debut) * t
-}
-
-/// Hauteur de la vidéo produite : réduite à `hauteur_max` si besoin, et toujours paire (exigé par H.264).
-fn hauteur_sortie(info: &InfoMedia, hauteur_max: Option<u32>) -> Option<u32> {
-    let hauteur = info.hauteur?;
-    Some(hauteur.min(hauteur_max.unwrap_or(u32::MAX)) / 2 * 2)
-}
+/// Débit audio (bits/s) des vidéos converties.
+const DEBIT_AUDIO_VIDEO: u64 = 160_000;
 
 /// Filtre de mise à l'échelle : dimensions paires, hauteur limitée si demandé.
 fn filtre_echelle(hauteur_max: Option<u32>) -> String {
@@ -260,13 +251,14 @@ fn filtre_echelle(hauteur_max: Option<u32>) -> String {
     }
 }
 
-/// Débit vidéo estimé pour une qualité donnée, en « bits par pixel » (plus c'est bas, plus c'est léger).
-fn debit_video(info: &InfoMedia, hauteur_max: Option<u32>, bits_par_pixel: f64) -> u64 {
+/// Débit vidéo pour une bonne qualité, d'après la définition et la fluidité (0,1 bit par pixel).
+fn debit_video(info: &InfoMedia) -> u64 {
+    ((pixels_par_seconde(info) * 0.10) as u64).clamp(150_000, 40_000_000)
+}
+
+fn pixels_par_seconde(info: &InfoMedia) -> f64 {
     let (largeur, hauteur) = (info.largeur.unwrap_or(1280) as f64, info.hauteur.unwrap_or(720) as f64);
-    let h = hauteur_sortie(info, hauteur_max).map(f64::from).unwrap_or(hauteur);
-    let l = largeur * h / hauteur;
-    let ips = info.images_par_seconde.unwrap_or(30.0).clamp(1.0, 60.0);
-    ((l * h * ips * bits_par_pixel) as u64).clamp(150_000, 40_000_000)
+    largeur * hauteur * info.images_par_seconde.unwrap_or(30.0).clamp(1.0, 60.0)
 }
 
 /// Codec vidéo H.264 à un débit donné : OpenH264 (Windows, Linux), ou l'encodeur matériel
@@ -315,154 +307,245 @@ fn codec_audio(format: FormatMedia, debit: Option<u64>) -> Vec<String> {
 }
 
 /// Filtre d'un GIF animé de bonne qualité : palette de couleurs calculée pour la vidéo.
-fn filtre_gif(ips: u32, largeur_max: u32, couleurs: u32) -> String {
+fn filtre_gif(ips: f64, largeur_max: u32, couleurs: u32) -> String {
     format!(
-        "fps={ips},scale='min({largeur_max},iw)':-2:flags=lanczos,split[a][b];\
+        "fps={ips:.2},scale='min({largeur_max},iw)':-2:flags=lanczos,split[a][b];\
          [a]palettegen=max_colors={couleurs}:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4"
     )
 }
 
-/// Construit les arguments de FFmpeg pour produire `sortie` à partir de `source`.
-pub fn arguments(
-    source: &Path,
-    sortie: &Path,
-    operation: OperationMedia,
-    info: &InfoMedia,
-    extension_source: &str,
-) -> Result<Vec<OsString>, String> {
-    let format = format_produit(operation, extension_source).ok_or(
-        "Format sans perte (WAV, FLAC…) : convertissez-le plutôt en MP3, M4A ou OPUS pour l'alléger",
-    )?;
-    let a_video = info.codec_video.is_some();
-    let a_audio = info.codec_audio.is_some();
-    if format.est_audio() && !a_audio {
-        return Err("Ce fichier ne contient pas de son".into());
+/// Vérifie que le fichier contient bien ce que l'on veut produire (du son, ou de l'image).
+fn verifier_contenu(format: FormatMedia, info: &InfoMedia) -> Result<(), String> {
+    if format.est_audio() && info.codec_audio.is_none() {
+        return Err(tr!("Ce fichier ne contient pas de son", "This file has no sound"));
     }
-    if !format.est_audio() && !a_video {
-        return Err("Ce fichier ne contient pas d'image vidéo".into());
+    if !format.est_audio() && info.codec_video.is_none() {
+        return Err(tr!("Ce fichier ne contient pas d'image vidéo", "This file has no video track"));
     }
+    Ok(())
+}
 
+/// Flux gardés : la première vidéo et le premier son (le « ? » rend le son facultatif).
+const FLUX_VIDEO_ET_SON: [&str; 4] = ["-map", "0:v:0", "-map", "0:a:0?"];
+
+/// Arguments de FFmpeg pour convertir `source` en `sortie`.
+pub fn arguments_conversion(source: &Path, sortie: &Path, format: FormatMedia, info: &InfoMedia) -> Result<Vec<OsString>, String> {
+    verifier_contenu(format, info)?;
     let mut a: Vec<String> = Vec::new();
-    // Flux gardés : la première vidéo et le premier son (le « ? » rend le son facultatif)
-    let flux = |a: &mut Vec<String>| a.extend(["-map", "0:v:0", "-map", "0:a:0?"].map(String::from));
-
-    match (operation, format) {
+    match format {
         // --- Son seul (conversion audio, ou extraction du son d'une vidéo) ---
-        (OperationMedia::Convertir { .. }, f) if f.est_audio() => {
+        f if f.est_audio() => {
             a.extend(["-map", "0:a:0", "-vn"].map(String::from));
             a.extend(codec_audio(f, None));
         }
-        (OperationMedia::Compresser { taux, taille_cible, .. }, f) if f.est_audio() => {
-            let debit = match taille_cible {
-                Some(cible) => {
-                    let duree = info.duree.filter(|d| *d > 0.0).ok_or("Durée inconnue : taille cible impossible")?;
-                    (cible as f64 * 8.0 / duree * 0.97) as u64
-                }
-                None => selon_taux(taux, 224_000.0, 48_000.0) as u64,
-            };
-            let minimum = if f == FormatMedia::Opus { 12_000 } else { 32_000 };
-            if debit < minimum {
-                return Err(format!("Taille cible trop petite pour {} de son", duree_lisible(info.duree)));
-            }
-            a.extend(["-map", "0:a:0", "-vn"].map(String::from));
-            a.extend(codec_audio(f, Some(debit.min(320_000))));
+        FormatMedia::Gif => {
+            a.extend(["-an".into(), "-vf".into(), filtre_gif(12.0, 640, 256), "-loop".into(), "0".into()]);
         }
-
-        // --- GIF animé ---
-        (OperationMedia::Convertir { .. }, FormatMedia::Gif) => {
-            a.extend(["-an".into(), "-vf".into(), filtre_gif(12, 640, 256), "-loop".into(), "0".into()]);
-        }
-        (OperationMedia::Compresser { taux, taille_cible, hauteur_max }, FormatMedia::Gif) => {
-            if taille_cible.is_some() {
-                return Err("La taille cible n'est pas disponible pour les GIF : utilisez le taux".into());
-            }
-            let largeur = hauteur_max.map(|h| h * 16 / 9).unwrap_or(selon_taux(taux, 640.0, 320.0) as u32);
-            let filtre = filtre_gif(selon_taux(taux, 15.0, 8.0) as u32, largeur, selon_taux(taux, 256.0, 48.0) as u32);
-            a.extend(["-an".into(), "-vf".into(), filtre, "-loop".into(), "0".into()]);
-        }
-
-        // --- Vidéo : conversion ---
-        (OperationMedia::Convertir { .. }, FormatMedia::Mkv) if info.codec_video.as_deref() != Some("gif") => {
+        FormatMedia::Mkv if info.codec_video.as_deref() != Some("gif") => {
             // Le MKV accepte presque tous les codecs : simple changement de conteneur, sans perte et rapide
             a.extend(["-map", "0:v", "-map", "0:a?", "-map", "0:s?", "-c", "copy"].map(String::from));
         }
-        (OperationMedia::Convertir { .. }, f @ (FormatMedia::Mp4 | FormatMedia::Mov))
+        FormatMedia::Mp4 | FormatMedia::Mov
             if info.codec_video.as_deref() == Some("h264")
                 && matches!(info.codec_audio.as_deref(), None | Some("aac") | Some("mp3")) =>
         {
             // Déjà en H.264 / AAC (MOV d'appareil photo…) : copie directe, sans perte et quasi instantanée
-            flux(&mut a);
+            a.extend(FLUX_VIDEO_ET_SON.map(String::from));
             a.extend(["-c", "copy"].map(String::from));
-            if f == FormatMedia::Mp4 {
+            if format == FormatMedia::Mp4 {
                 a.extend(["-movflags", "+faststart"].map(String::from));
             }
         }
-        (OperationMedia::Convertir { .. }, FormatMedia::Webm) => {
-            flux(&mut a);
+        FormatMedia::Webm => {
+            a.extend(FLUX_VIDEO_ET_SON.map(String::from));
             a.extend(["-vf".into(), filtre_echelle(None)]);
             a.extend(vp9(Some(32), None));
             a.extend(codec_audio(FormatMedia::Webm, None));
         }
-        (OperationMedia::Convertir { .. }, f) => {
+        f => {
             // MP4, MOV, MKV : H.264 de bonne qualité + AAC
-            flux(&mut a);
+            a.extend(FLUX_VIDEO_ET_SON.map(String::from));
             a.extend(["-vf".into(), filtre_echelle(None)]);
-            a.extend(h264(debit_video(info, None, 0.10)));
-            a.extend(codec_audio(f, Some(DEBIT_AUDIO_VIDEO + 32_000)));
+            a.extend(h264(debit_video(info)));
+            a.extend(codec_audio(f, Some(DEBIT_AUDIO_VIDEO)));
             if f != FormatMedia::Mkv {
                 a.extend(["-movflags", "+faststart"].map(String::from));
             }
         }
+    }
+    Ok(ligne_de_commande(source, sortie, a))
+}
 
-        // --- Vidéo : compression ---
-        (OperationMedia::Compresser { taux, taille_cible, hauteur_max }, f) => {
-            flux(&mut a);
-            a.extend(["-vf".into(), filtre_echelle(hauteur_max)]);
-            let debit_audio = if a_audio {
-                if taille_cible.is_some() || taux >= 60 { DEBIT_AUDIO_VIDEO_LEGER } else { DEBIT_AUDIO_VIDEO }
-            } else {
-                0
-            };
-            let debit_cible = match taille_cible {
-                Some(cible) => {
-                    let duree = info.duree.filter(|d| *d > 0.0).ok_or("Durée inconnue : taille cible impossible")?;
-                    // 6 % de marge pour l'enveloppe du fichier (conteneur, index)
-                    let total = (cible as f64 * 8.0 / duree * 0.94) as u64;
-                    let video = total.saturating_sub(debit_audio);
-                    if video < 80_000 {
-                        return Err(format!(
-                            "Taille cible trop petite pour une vidéo de {} : essayez au moins {}",
-                            duree_lisible(info.duree),
-                            taille_minimale(duree, debit_audio)
-                        ));
-                    }
-                    Some(video)
-                }
-                None => None,
-            };
-            if f == FormatMedia::Webm {
-                let crf = debit_cible.is_none().then(|| selon_taux(taux, 24.0, 50.0) as u32);
-                a.extend(vp9(crf, debit_cible));
-            } else {
-                let debit = debit_cible.unwrap_or_else(|| debit_video(info, hauteur_max, selon_taux(taux, 0.12, 0.015)));
-                a.extend(h264(debit));
-            }
-            if a_audio {
-                a.extend(codec_audio(f, Some(debit_audio)));
-            }
-            if matches!(f, FormatMedia::Mp4 | FormatMedia::Mov) {
-                a.extend(["-movflags", "+faststart"].map(String::from));
-            }
+/// Poids à atteindre, et correction apprise des essais précédents (1 au premier essai).
+#[derive(Debug, Clone, Copy)]
+pub struct Objectif {
+    /// Poids visé, en octets.
+    pub cible: u64,
+    /// Multiplie le débit (ou la surface d'un GIF) : 0,9 si l'essai précédent était 10 % trop lourd.
+    pub correction: f64,
+    /// Vrai pour une taille cible imposée : une cible absurde est refusée au lieu d'être approchée.
+    pub stricte: bool,
+}
+
+/// Arguments de FFmpeg pour compresser `source` en visant le poids demandé.
+/// Le débit se déduit de la cible et de la durée ; la définition baisse d'elle-même quand le débit
+/// devient trop faible pour elle (une vidéo nette en 480p vaut mieux qu'une bouillie en 1080p).
+pub fn arguments_compression(
+    source: &Path,
+    sortie: &Path,
+    format: FormatMedia,
+    info: &InfoMedia,
+    objectif: Objectif,
+    hauteur_max: Option<u32>,
+) -> Result<Vec<OsString>, String> {
+    verifier_contenu(format, info)?;
+    let Objectif { cible, correction, stricte } = objectif;
+    // Durée inconnue (rare) : la correction rattrape l'erreur dès le deuxième essai
+    let duree = info.duree.filter(|d| *d > 0.0).unwrap_or(60.0);
+    let debit_total = cible as f64 * 8.0 / duree;
+    let mut a: Vec<String> = Vec::new();
+
+    if format.est_audio() {
+        let minimum = if format == FormatMedia::Opus { 12_000.0 } else { 32_000.0 };
+        if stricte && debit_total < minimum {
+            let duree = duree_lisible(info.duree);
+            return Err(tr!("Taille cible trop petite pour {duree} de son", "Target size too small for {duree} of audio"));
+        }
+        let debit = (debit_total * 0.98 * correction).clamp(minimum, 320_000.0) as u64;
+        a.extend(["-map", "0:a:0", "-vn"].map(String::from));
+        a.extend(codec_audio(format, Some(debit)));
+        if format == FormatMedia::Mp3 {
+            // Débit moyen : le MP3 à débit constant n'accepte que quelques valeurs (128, 160, 192…)
+            a.extend(["-abr", "1"].map(String::from));
+        }
+    } else if format == FormatMedia::Gif {
+        // Le poids d'un GIF suit la surface et le nombre d'images : on réduit les deux
+        let reduction = correction.clamp(0.01, 1.0);
+        let ips = (info.images_par_seconde.unwrap_or(15.0).min(25.0) * reduction.powf(0.3)).max(5.0);
+        let largeur_source = info.largeur.unwrap_or(640);
+        let largeur_max = match (hauteur_max, info.hauteur) {
+            (Some(max), Some(h)) if h > max => largeur_source * max / h,
+            _ => largeur_source,
+        };
+        let largeur = ((largeur_max as f64 * reduction.powf(0.35)) as u32).max(32);
+        let couleurs = (256.0 * reduction.powf(0.4)).clamp(32.0, 256.0) as u32;
+        a.extend(["-an".into(), "-vf".into(), filtre_gif(ips, largeur, couleurs), "-loop".into(), "0".into()]);
+    } else {
+        let debit_audio = match info.codec_audio {
+            Some(_) => (debit_total * 0.12).clamp(48_000.0, 128_000.0),
+            None => 0.0,
+        };
+        if stricte && debit_total * 0.97 - debit_audio < 80_000.0 {
+            let (duree_texte, minimum) = (duree_lisible(info.duree), taille_minimale(duree, debit_audio as u64));
+            return Err(tr!(
+                "Taille cible trop petite pour une vidéo de {duree_texte} : essayez au moins {minimum}",
+                "Target size too small for a {duree_texte} video: try at least {minimum}"
+            ));
+        }
+        // 3 % de marge pour l'enveloppe du fichier (conteneur, index)
+        let debit = ((debit_total * 0.97 * correction - debit_audio).max(50_000.0) as u64).min(80_000_000);
+        a.extend(FLUX_VIDEO_ET_SON.map(String::from));
+        a.extend(["-vf".into(), filtre_echelle(hauteur_adaptee(info, format, cible as f64 * 8.0 / duree, hauteur_max))]);
+        a.extend(if format == FormatMedia::Webm { vp9(None, Some(debit)) } else { h264(debit) });
+        if info.codec_audio.is_some() {
+            a.extend(codec_audio(format, Some(debit_audio as u64)));
+        }
+        if matches!(format, FormatMedia::Mp4 | FormatMedia::Mov) {
+            a.extend(["-movflags", "+faststart"].map(String::from));
         }
     }
+    Ok(ligne_de_commande(source, sortie, a))
+}
 
+/// Hauteur maximale de la vidéo compressée : celle demandée, ou moins si le débit ne permet pas mieux.
+fn hauteur_adaptee(info: &InfoMedia, format: FormatMedia, debit: f64, hauteur_max: Option<u32>) -> Option<u32> {
+    // Bits par pixel en dessous desquels l'image se dégrade nettement (VP9 est plus efficace)
+    let minimum = if format == FormatMedia::Webm { 0.012 } else { 0.025 };
+    let hauteur = info.hauteur?;
+    let demandee = hauteur.min(hauteur_max.unwrap_or(u32::MAX));
+    let pixels = pixels_par_seconde(info) * (demandee as f64 / hauteur as f64).powi(2);
+    let reduction = (debit / pixels / minimum).sqrt().min(1.0);
+    let adaptee = ((demandee as f64 * reduction) as u32).max(demandee.min(240));
+    (adaptee < hauteur).then_some(adaptee)
+}
+
+fn ligne_de_commande(source: &Path, sortie: &Path, reglages: Vec<String>) -> Vec<OsString> {
     let mut arguments: Vec<OsString> = ["-hide_banner", "-nostdin", "-y", "-i"].map(OsString::from).to_vec();
     arguments.push(source.into());
-    arguments.extend(a.into_iter().map(OsString::from));
+    arguments.extend(reglages.into_iter().map(OsString::from));
     // Progression lisible par Allotrope sur la sortie standard
     arguments.extend(["-progress", "pipe:1", "-nostats"].map(OsString::from));
     arguments.push(sortie.into());
-    Ok(arguments)
+    arguments
+}
+
+// --- Respect de la cible ---
+
+/// Ce qu'il faut faire après un essai de compression.
+#[derive(Debug, PartialEq)]
+pub struct Verdict {
+    /// Ce résultat est le meilleur obtenu jusqu'ici.
+    pub garder: bool,
+    /// Correction à appliquer pour un nouvel essai, ou `None` si l'on s'arrête là.
+    pub nouvel_essai: Option<f64>,
+}
+
+/// Les encodeurs respectent mal le débit demandé : on mesure le fichier obtenu et on corrige.
+pub struct Recherche {
+    cible: u64,
+    correction: f64,
+    essais: u32,
+    essais_max: u32,
+    meilleur: Option<u64>,
+}
+
+impl Recherche {
+    /// Un résultat jusqu'à 2 % au-dessus de la cible est accepté pour un taux, jamais pour une taille imposée.
+    fn plafond(cible: u64, stricte: bool) -> u64 {
+        if stricte { cible } else { cible + cible / 50 }
+    }
+
+    pub fn new(cible: u64, stricte: bool, format: FormatMedia, poids_source: u64) -> Self {
+        let gif = format == FormatMedia::Gif;
+        Recherche {
+            cible: Self::plafond(cible, stricte),
+            // Un GIF se réencode à peu près au même poids : on part directement de la réduction voulue
+            correction: if gif { (cible as f64 / poids_source.max(1) as f64).min(1.0) } else { 1.0 },
+            essais: 0,
+            // Le son et les GIF sont rapides à refaire ; une vidéo peut être longue
+            essais_max: if gif { 6 } else if format.est_audio() { 4 } else { 3 },
+            meilleur: None,
+        }
+    }
+
+    pub fn correction(&self) -> f64 {
+        self.correction
+    }
+
+    pub fn evaluer(&mut self, taille: u64) -> Verdict {
+        self.essais += 1;
+        let rapport = taille as f64 / self.cible as f64;
+        // Le meilleur : le plus gros sous la cible ; à défaut, le plus léger
+        let garder = match self.meilleur {
+            None => true,
+            Some(m) if taille <= self.cible => m > self.cible || taille > m,
+            Some(m) => m > self.cible && taille < m,
+        };
+        if garder {
+            self.meilleur = Some(taille);
+        }
+        // Trop léger de plus de 10 % : on peut rendre de la qualité (une seule fois, au premier essai)
+        let trop_leger = rapport < 0.90 && self.essais == 1;
+        let nouvel_essai = (self.essais < self.essais_max && (rapport > 1.0 || trop_leger)).then(|| {
+            self.correction = (self.correction * 0.97 / rapport).clamp(0.005, 20.0);
+            self.correction
+        });
+        Verdict { garder, nouvel_essai }
+    }
+
+    pub fn atteint(&self) -> bool {
+        self.meilleur.is_some_and(|m| m <= self.cible)
+    }
 }
 
 /// « 3 min 12 s », pour les messages.
@@ -478,11 +561,8 @@ fn duree_lisible(duree: Option<f64>) -> String {
 /// Plus petite taille raisonnable d'une vidéo de `duree` secondes (environ 100 kbit/s d'image).
 fn taille_minimale(duree: f64, debit_audio: u64) -> String {
     let octets = (100_000 + debit_audio) as f64 * duree / 8.0 / 0.94;
-    if octets >= 1024.0 * 1024.0 {
-        format!("{:.0} Mo", (octets / (1024.0 * 1024.0)).ceil())
-    } else {
-        format!("{:.0} Ko", (octets / 1024.0).ceil())
-    }
+    let unite = if octets >= 1024.0 * 1024.0 { 1024.0 * 1024.0 } else { 1024.0 };
+    crate::langue::taille_lisible(((octets / unite).ceil() * unite) as u64)
 }
 
 // --- Exécution ---
@@ -500,6 +580,8 @@ pub struct Progression {
 pub struct ResultatMedia {
     pub chemin: Option<PathBuf>,
     pub taille: u64,
+    /// Faux si le fichier a maigri, mais moins que demandé.
+    pub objectif_atteint: bool,
 }
 
 /// FFmpeg en cours d'exécution, par fichier source (pour pouvoir l'arrêter).
@@ -520,38 +602,110 @@ pub async fn traiter_media(
 ) -> Result<ResultatMedia, String> {
     let info = infos(&app, &source).await?;
     let extension = extension_de(&source);
-    let format = format_produit(operation, &extension)
-        .ok_or("Format sans perte (WAV, FLAC…) : convertissez-le plutôt en MP3, M4A ou OPUS pour l'alléger")?;
-
-    // Nom du fichier produit, réservé tout de suite (jamais d'écrasement), puis rempli par FFmpeg (« -y »)
-    let suffixe = if matches!(operation, OperationMedia::Compresser { .. }) { " (compressé)" } else { "" };
-    std::fs::create_dir_all(&dossier).map_err(|e| format!("Impossible de créer le dossier de destination : {e}"))?;
-    let (sortie, fichier) =
-        creer_fichier_libre(&dossier, &format!("{}{suffixe}", nom_sans_extension(&source)), format.extension())
-            .map_err(|e| format!("Impossible de créer le fichier de sortie : {e}"))?;
-    drop(fichier);
-
-    let resultat = match arguments(&source, &sortie, operation, &info, &extension) {
-        Ok(args) => executer(&app, &source, args, info.duree, &progression).await,
-        Err(e) => Err(e),
-    };
-    if let Err(e) = resultat {
-        let _ = std::fs::remove_file(&sortie);
-        return Err(e);
+    let format = format_produit(operation, &extension).ok_or_else(|| {
+        tr!(
+            "Format sans perte (WAV, FLAC…) : convertissez-le plutôt en MP3, M4A ou OPUS pour l'alléger",
+            "Lossless format (WAV, FLAC…): convert it to MP3, M4A or OPUS to make it lighter"
+        )
+    })?;
+    let taille_source = std::fs::metadata(&source).map(|m| m.len()).unwrap_or(u64::MAX);
+    if let OperationMedia::Compresser { taille_cible: Some(cible), hauteur_max: None, .. } = operation {
+        if taille_source <= cible {
+            return Ok(ResultatMedia { chemin: None, taille: taille_source, objectif_atteint: true });
+        }
     }
 
+    // Nom du fichier produit, réservé tout de suite (jamais d'écrasement), puis rempli par FFmpeg (« -y »)
+    let nom = match operation {
+        OperationMedia::Compresser { .. } => nom_compresse(&source),
+        OperationMedia::Convertir { .. } => nom_sans_extension(&source),
+    };
+    std::fs::create_dir_all(&dossier).map_err(|e| {
+        tr!("Impossible de créer le dossier de destination : {e}", "Cannot create the destination folder: {e}")
+    })?;
+    let (sortie, fichier) = creer_fichier_libre(&dossier, &nom, format.extension())
+        .map_err(|e| tr!("Impossible de créer le fichier de sortie : {e}", "Cannot create the output file: {e}"))?;
+    drop(fichier);
+
+    ANNULES.lock().unwrap().remove(&source);
+    let resultat = match operation {
+        OperationMedia::Convertir { .. } => match arguments_conversion(&source, &sortie, format, &info) {
+            Ok(args) => executer(&app, &source, args, info.duree, &progression, (0.0, 100.0)).await.map(|()| true),
+            Err(e) => Err(e),
+        },
+        OperationMedia::Compresser { taux, taille_cible, hauteur_max } => {
+            let cible = taille_cible.unwrap_or_else(|| cible_pour_taux(taille_source, taux));
+            let stricte = taille_cible.is_some();
+            compresser_en_visant(&app, &source, &sortie, format, &info, (cible, stricte), hauteur_max, &progression).await
+        }
+    };
+    let objectif_atteint = match resultat {
+        Ok(atteint) => atteint,
+        Err(e) => {
+            let _ = std::fs::remove_file(&sortie);
+            return Err(e);
+        }
+    };
+
     let taille = std::fs::metadata(&sortie).map(|m| m.len()).unwrap_or(0);
-    // Compression au taux sans réduction de définition : si le fichier n'a pas maigri, on ne le garde pas
-    if let OperationMedia::Compresser { taille_cible: None, hauteur_max, .. } = operation {
+    // Compression sans réduction de définition demandée : si le fichier n'a pas maigri, on ne le garde pas
+    if let OperationMedia::Compresser { hauteur_max, .. } = operation {
         let reduite = matches!((hauteur_max, info.hauteur), (Some(max), Some(h)) if h > max);
-        let taille_source = std::fs::metadata(&source).map(|m| m.len()).unwrap_or(u64::MAX);
         if !reduite && taille >= taille_source {
             let _ = std::fs::remove_file(&sortie);
-            return Ok(ResultatMedia { chemin: None, taille: taille_source });
+            return Ok(ResultatMedia { chemin: None, taille: taille_source, objectif_atteint: false });
         }
     }
     let _ = progression.send(Progression { pourcentage: 100.0 });
-    Ok(ResultatMedia { chemin: Some(sortie), taille })
+    Ok(ResultatMedia { chemin: Some(sortie), taille, objectif_atteint })
+}
+
+/// Compresse en refaisant l'encodage si le poids obtenu s'écarte de la cible. Le meilleur essai est
+/// gardé dans `sortie`. Renvoie vrai si la cible est respectée.
+#[allow(clippy::too_many_arguments)]
+async fn compresser_en_visant(
+    app: &AppHandle,
+    source: &Path,
+    sortie: &Path,
+    format: FormatMedia,
+    info: &InfoMedia,
+    (cible, stricte): (u64, bool),
+    hauteur_max: Option<u32>,
+    progression: &Channel<Progression>,
+) -> Result<bool, String> {
+    let taille_source = std::fs::metadata(source).map(|m| m.len()).unwrap_or(cible);
+    let mut recherche = Recherche::new(cible, stricte, format, taille_source);
+    // Fichier d'essai, à côté du résultat (même disque : le renommage est immédiat)
+    let dossier = sortie.parent().unwrap_or(Path::new("."));
+    let (essai, fichier) = creer_fichier_libre(dossier, &format!("{}.essai", nom_sans_extension(sortie)), format.extension())
+        .map_err(|e| tr!("Impossible de créer le fichier de sortie : {e}", "Cannot create the output file: {e}"))?;
+    drop(fichier);
+
+    // Barre de progression : le premier essai en couvre 70 %, les éventuels suivants se partagent le reste
+    let mut bornes = (0.0, 70.0);
+    let resultat = loop {
+        let objectif = Objectif { cible, correction: recherche.correction(), stricte };
+        let args = match arguments_compression(source, &essai, format, info, objectif, hauteur_max) {
+            Ok(args) => args,
+            Err(e) => break Err(e),
+        };
+        if let Err(e) = executer(app, source, args, info.duree, progression, bornes).await {
+            break Err(e);
+        }
+        let taille = std::fs::metadata(&essai).map(|m| m.len()).unwrap_or(0);
+        let verdict = recherche.evaluer(taille);
+        if verdict.garder {
+            if let Err(e) = std::fs::rename(&essai, sortie) {
+                break Err(tr!("Échec de l'écriture : {e}", "Write failed: {e}"));
+            }
+        }
+        if verdict.nouvel_essai.is_none() {
+            break Ok(recherche.atteint());
+        }
+        bornes = (bornes.1, bornes.1 + (100.0 - bornes.1) * 0.6);
+    };
+    let _ = std::fs::remove_file(&essai);
+    resultat
 }
 
 /// Arrête le traitement en cours de `source` (bouton « Annuler »).
@@ -563,22 +717,27 @@ pub fn annuler_media(source: PathBuf) {
     }
 }
 
-/// Lance FFmpeg et suit sa progression jusqu'à la fin.
+/// Lance FFmpeg et suit sa progression jusqu'à la fin, ramenée entre les bornes données.
+/// « Annulé » est un code lu par l'interface, qui l'affiche dans sa langue : ne pas le traduire.
 async fn executer(
     app: &AppHandle,
     cle: &Path,
     arguments: Vec<OsString>,
     duree: Option<f64>,
     progression: &Channel<Progression>,
+    (debut, fin): (f64, f64),
 ) -> Result<(), String> {
-    ANNULES.lock().unwrap().remove(cle);
+    // Annulé entre deux essais
+    if ANNULES.lock().unwrap().remove(cle) {
+        return Err("Annulé".into());
+    }
     let (mut evenements, processus) = app
         .shell()
         .sidecar("ffmpeg")
-        .map_err(|e| format!("FFmpeg introuvable : {e}"))?
+        .map_err(|e| tr!("FFmpeg introuvable : {e}", "FFmpeg not found: {e}"))?
         .args(arguments)
         .spawn()
-        .map_err(|e| format!("Impossible de lancer FFmpeg : {e}"))?;
+        .map_err(|e| tr!("Impossible de lancer FFmpeg : {e}", "Cannot start FFmpeg: {e}"))?;
     PROCESSUS.lock().unwrap().insert(cle.to_path_buf(), processus);
 
     // Les dernières lignes d'erreur de FFmpeg, pour expliquer un échec
@@ -588,6 +747,7 @@ async fn executer(
         match evenement {
             CommandEvent::Stdout(ligne) => {
                 if let Some(pourcentage) = lire_progression(&String::from_utf8_lossy(&ligne), duree) {
+                    let pourcentage = debut + (fin - debut) * pourcentage / 100.0;
                     let _ = progression.send(Progression { pourcentage });
                 }
             }
@@ -612,10 +772,10 @@ async fn executer(
     }
     match code {
         Some(0) => Ok(()),
-        _ => Err(format!(
-            "FFmpeg a échoué : {}",
-            journal.back().cloned().unwrap_or_else(|| "erreur inconnue".into())
-        )),
+        _ => {
+            let detail = journal.back().cloned().unwrap_or_else(|| "?".into());
+            Err(tr!("FFmpeg a échoué : {detail}", "FFmpeg failed: {detail}"))
+        }
     }
 }
 
@@ -724,9 +884,90 @@ mod tests {
             codec_video: Some("h264".into()),
             codec_audio: Some("aac".into()),
         };
-        let operation = OperationMedia::Compresser { taux: 50, taille_cible: Some(1024 * 1024), hauteur_max: None };
-        let erreur = arguments(Path::new("a.mp4"), Path::new("b.mp4"), operation, &info, "mp4").unwrap_err();
+        let essayer = |stricte| {
+            let objectif = Objectif { cible: 1024 * 1024, correction: 1.0, stricte };
+            arguments_compression(Path::new("a.mp4"), Path::new("b.mp4"), FormatMedia::Mp4, &info, objectif, None)
+        };
+        let erreur = essayer(true).unwrap_err();
         assert!(erreur.starts_with("Taille cible trop petite"), "{erreur}");
+        // Avec un taux, on fait au mieux
+        assert!(essayer(false).is_ok());
+        // Débit très faible : la définition baisse d'elle-même ; débit confortable : elle ne change pas
+        assert_eq!(hauteur_adaptee(&info, FormatMedia::Mp4, 60_000.0, None), Some(240));
+        assert_eq!(hauteur_adaptee(&info, FormatMedia::Mp4, 8_000_000.0, None), None);
+        assert_eq!(hauteur_adaptee(&info, FormatMedia::Mp4, 8_000_000.0, Some(720)), Some(720));
+    }
+
+    #[test]
+    fn corrige_les_essais_trop_lourds() {
+        let mut r = Recherche::new(1000, false, FormatMedia::Mp4, 5000);
+        // 30 % trop lourd : nouvel essai avec un débit réduit
+        let verdict = r.evaluer(1300);
+        assert!(verdict.garder && verdict.nouvel_essai.unwrap() < 0.8);
+        assert!(!r.atteint());
+        // Sous la cible : gardé, terminé
+        assert_eq!(r.evaluer(980), Verdict { garder: true, nouvel_essai: None });
+        assert!(r.atteint());
+    }
+
+    /// Compresse comme `compresser_en_visant`, sans Tauri. Renvoie le poids obtenu.
+    fn viser(ffmpeg: &Path, source: &Path, format: FormatMedia, cible: u64, hauteur_max: Option<u32>) -> (PathBuf, u64) {
+        let info = infos_directes(ffmpeg, source);
+        let taille_source = std::fs::metadata(source).unwrap().len();
+        let sortie = source.with_file_name(format!("sortie.{}", format.extension()));
+        let mut recherche = Recherche::new(cible, false, format, taille_source);
+        loop {
+            let essai = source.with_file_name(format!("essai.{}", format.extension()));
+            let objectif = Objectif { cible, correction: recherche.correction(), stricte: false };
+            let args = arguments_compression(source, &essai, format, &info, objectif, hauteur_max).unwrap();
+            let (ok, journal) = lancer(ffmpeg, &args);
+            assert!(ok, "{format:?} : {journal}");
+            let verdict = recherche.evaluer(std::fs::metadata(&essai).unwrap().len());
+            if verdict.garder {
+                std::fs::rename(&essai, &sortie).unwrap();
+            }
+            if verdict.nouvel_essai.is_none() {
+                let taille = std::fs::metadata(&sortie).unwrap().len();
+                return (sortie, taille);
+            }
+        }
+    }
+
+    #[test]
+    fn respecte_le_taux_demande() {
+        let Some(ffmpeg) = ffmpeg() else { return };
+        // Un fil par format : les encodages sont indépendants
+        std::thread::scope(|portee| {
+            for format in [FormatMedia::Mp4, FormatMedia::Webm, FormatMedia::Mp3, FormatMedia::M4a, FormatMedia::Opus, FormatMedia::Gif] {
+                let ffmpeg = &ffmpeg;
+                portee.spawn(move || {
+                    let dossier = dossier_test(&format!("media-taux-{}", format.extension()));
+                    // Source plus longue et bien remplie, pour que les débits aient un sens
+                    let source = dossier.join(format!("source.{}", format.extension()));
+                    let mut args: Vec<&str> = vec!["-hide_banner", "-y", "-f", "lavfi", "-i"];
+                    if format.est_audio() {
+                        args.extend(["anoisesrc=duration=20:color=pink:amplitude=0.4", "-ac", "2", "-b:a", "256k"]);
+                    } else if format == FormatMedia::Gif {
+                        args.extend(["testsrc2=duration=3:size=480x270:rate=15"]);
+                    } else {
+                        args.extend(["testsrc2=duration=3:size=640x360:rate=25,noise=alls=12:allf=t", "-b:v", "3M"]);
+                    }
+                    let mut args: Vec<OsString> = args.into_iter().map(OsString::from).collect();
+                    args.push(source.clone().into());
+                    let (ok, journal) = lancer(ffmpeg, &args);
+                    assert!(ok, "{journal}");
+                    let taille = std::fs::metadata(&source).unwrap().len();
+                    for taux in [30u8, 60] {
+                        let (_, obtenue) = viser(ffmpeg, &source, format, cible_pour_taux(taille, taux), None);
+                        let obtenu = 100.0 * (1.0 - obtenue as f64 / taille as f64);
+                        println!("{format:?} : {taux} % demandés, {obtenu:.1} % obtenus");
+                        assert!((obtenu - taux as f64).abs() < 12.0 && obtenu > taux as f64 - 3.0,
+                            "{format:?} : {taux} % demandés, {obtenu:.1} % obtenus");
+                    }
+                    std::fs::remove_dir_all(&dossier).unwrap();
+                });
+            }
+        });
     }
 
     #[test]
@@ -739,7 +980,7 @@ mod tests {
 
         for format in FORMATS_VIDEO.into_iter().filter(|f| *f != FormatMedia::Mov) {
             let sortie = dossier.join(format!("sortie.{}", format.extension()));
-            let args = arguments(&source, &sortie, OperationMedia::Convertir { format }, &info, "mov").unwrap();
+            let args = arguments_conversion(&source, &sortie, format, &info).unwrap();
             let (ok, journal) = lancer(&ffmpeg, &args);
             assert!(ok, "{format:?} : {journal}");
             let produit = infos_directes(&ffmpeg, &sortie);
@@ -754,18 +995,9 @@ mod tests {
         let Some(ffmpeg) = ffmpeg() else { return };
         let dossier = dossier_test("media-compression");
         let source = video_test(&ffmpeg, &dossier);
-        let info = infos_directes(&ffmpeg, &source);
-
         let cible = 150 * 1024;
-        let sortie = dossier.join("compressee.mov");
-        let operation = OperationMedia::Compresser { taux: 50, taille_cible: Some(cible), hauteur_max: Some(240) };
-        let args = arguments(&source, &sortie, operation, &info, "mov").unwrap();
-        let (ok, journal) = lancer(&ffmpeg, &args);
-        assert!(ok, "{journal}");
-
-        // Le réglage par débit vise la cible ; on tolère 15 % d'écart sur une vidéo aussi courte
-        let taille = std::fs::metadata(&sortie).unwrap().len();
-        assert!(taille <= cible * 115 / 100, "{taille} octets pour une cible de {cible}");
+        let (sortie, taille) = viser(&ffmpeg, &source, FormatMedia::Mov, cible, Some(240));
+        assert!(taille <= cible * 102 / 100, "{taille} octets pour une cible de {cible}");
         assert_eq!(infos_directes(&ffmpeg, &sortie).hauteur, Some(240));
         std::fs::remove_dir_all(&dossier).unwrap();
     }
@@ -786,13 +1018,9 @@ mod tests {
             .chain([mp3.clone().into()])
             .collect();
         assert!(lancer(&ffmpeg, &extraction).0);
-        let info_mp3 = infos_directes(&ffmpeg, &mp3);
-        let leger = dossier.join("leger.mp3");
-        let operation = OperationMedia::Compresser { taux: 95, taille_cible: None, hauteur_max: None };
-        let args = arguments(&mp3, &leger, operation, &info_mp3, "mp3").unwrap();
-        let (ok, journal) = lancer(&ffmpeg, &args);
-        assert!(ok, "{journal}");
-        assert!(std::fs::metadata(&leger).unwrap().len() < std::fs::metadata(&mp3).unwrap().len());
+        let poids = std::fs::metadata(&mp3).unwrap().len();
+        let (_, leger) = viser(&ffmpeg, &mp3, FormatMedia::Mp3, cible_pour_taux(poids, 80), None);
+        assert!(leger < poids / 3, "{leger} octets pour {poids} au départ");
         std::fs::remove_dir_all(&dossier).unwrap();
     }
 }

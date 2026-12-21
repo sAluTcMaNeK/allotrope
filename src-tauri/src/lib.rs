@@ -1,8 +1,10 @@
 mod bureautique;
 mod compression;
 mod conversion;
+mod docx;
 mod export_pages;
 mod fichiers;
+mod langue;
 mod media;
 mod ouverture;
 mod pdf;
@@ -67,10 +69,10 @@ pub fn run() {
             export_pages::export_pages_ajouter,
             export_pages::export_pages_fin,
             export_pages::export_pages_annuler,
-            bureautique::moteurs_bureautique,
-            bureautique::pdf_vers_texte,
+            bureautique::enregistrer_docx,
             bureautique::document_vers_pdf,
-            ouverture::fichiers_au_demarrage
+            ouverture::fichiers_au_demarrage,
+            langue::definir_langue
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de l'application Tauri");

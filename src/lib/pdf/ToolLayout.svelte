@@ -2,6 +2,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { ArrowLeft } from "@lucide/svelte";
+  import { t } from "../i18n.svelte";
 
   interface Props {
     titre: string;
@@ -19,7 +20,7 @@
     <header class="entete">
       <button class="retour" onclick={onretour}>
         <ArrowLeft size={16} strokeWidth={2.6} />
-        Outils PDF
+        {t("Outils PDF")}
       </button>
       <h1>{titre}</h1>
       <p class="description">{description}</p>

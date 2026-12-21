@@ -3,23 +3,25 @@
   import { Plus } from "@lucide/svelte";
   import FileCard from "./FileCard.svelte";
   import Apercu from "./Apercu.svelte";
-  import type { ElementFile, FormatSortie, Mode, TypeCompression } from "./fichiers";
+  import type { ElementFile, FormatSortie, Mode } from "./fichiers";
+  import { t, tn } from "./i18n.svelte";
   import type { IdOutil } from "./pdf/outils";
 
   interface Props {
     elements: ElementFile[];
     mode: Mode;
-    typeCompression: TypeCompression;
+    /** Compression : vrai si l'on vise une taille maximale. */
+    tailleVisee: boolean;
     survol: boolean;
     onajouter: () => void;
     onretirer: (chemin: string) => void;
     onformat: (chemin: string, format: FormatSortie) => void;
     onannuler: (chemin: string) => void;
     onouvrir: (chemin: string) => void;
-    /** Ouvre un outil PDF avec ce fichier (PDF ou document Word / ODT). */
+    /** Ouvre un outil PDF avec ce fichier (PDF ou document Word). */
     onoutilpdf: (chemin: string, outil: IdOutil) => void;
   }
-  let { elements, mode, typeCompression, survol, onajouter, onretirer, onformat, onouvrir, onannuler, onoutilpdf }: Props =
+  let { elements, mode, tailleVisee, survol, onajouter, onretirer, onformat, onouvrir, onannuler, onoutilpdf }: Props =
     $props();
 
   /** Chemin du fichier dont l'aperçu avant / après est ouvert. */
@@ -27,15 +29,15 @@
   const apercu = $derived(elements.find((e) => e.info.chemin === enApercu && e.etat === "termine" && e.resultat?.chemin));
 </script>
 
-<section class="file" aria-label="File d'attente">
+<section class="file" aria-label={t("File d'attente")}>
   <div class="entete">
     <h2>
-      File d'attente
-      <span class="compte">· {elements.length} fichier{elements.length > 1 ? "s" : ""}</span>
+      {t("File d'attente")}
+      <span class="compte">· {tn(elements.length, "{n} fichier", "{n} fichiers")}</span>
     </h2>
     <button class="ajouter" onclick={onajouter}>
       <Plus size={14} strokeWidth={3} />
-      Ajouter des fichiers
+      {t("Ajouter des fichiers")}
     </button>
   </div>
 
@@ -44,7 +46,7 @@
       <FileCard
         {element}
         {mode}
-        {typeCompression}
+        {tailleVisee}
         onformat={(format) => onformat(element.info.chemin, format)}
         onretirer={() => onretirer(element.info.chemin)}
         onannuler={() => onannuler(element.info.chemin)}

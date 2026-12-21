@@ -1,6 +1,7 @@
 <!-- Ligne d'une liste ordonnée de fichiers (fusion, images en PDF) : monter, descendre, retirer. -->
 <script lang="ts">
   import { ArrowDown, ArrowUp, X } from "@lucide/svelte";
+  import { t } from "../i18n.svelte";
 
   interface Props {
     position: number;
@@ -46,13 +47,13 @@
       <div class="meta">{meta}</div>
     {/if}
   </div>
-  <button class="carre" aria-label={`Monter ${nom}`} disabled={premier || desactive} onclick={onmonter}>
+  <button class="carre" aria-label={t("Monter {nom}", { nom })} disabled={premier || desactive} onclick={onmonter}>
     <ArrowUp size={18} strokeWidth={2.4} />
   </button>
-  <button class="carre" aria-label={`Descendre ${nom}`} disabled={dernier || desactive} onclick={ondescendre}>
+  <button class="carre" aria-label={t("Descendre {nom}", { nom })} disabled={dernier || desactive} onclick={ondescendre}>
     <ArrowDown size={18} strokeWidth={2.4} />
   </button>
-  <button class="carre" aria-label={`Retirer ${nom}`} disabled={desactive} onclick={onretirer}>
+  <button class="carre" aria-label={t("Retirer {nom}", { nom })} disabled={desactive} onclick={onretirer}>
     <X size={18} strokeWidth={2.4} />
   </button>
 </div>

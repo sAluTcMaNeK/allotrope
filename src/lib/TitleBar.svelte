@@ -8,6 +8,7 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { Copy, Minus, Settings, Square, X } from "@lucide/svelte";
   import logo from "../../assets/allotrope-logo-sans-lisere.svg";
+  import { t } from "./i18n.svelte";
 
   interface Props {
     /** Vrai quand l'écran Paramètres est affiché. */
@@ -41,18 +42,18 @@
     <button
       class="parametres"
       class:actif={parametresActif}
-      aria-label="Paramètres"
+      aria-label={t("Paramètres")}
       aria-pressed={parametresActif}
       onclick={onparametres}
     >
       <Settings size={20} strokeWidth={2.2} />
     </button>
-    <button class="controle" aria-label="Réduire" onclick={() => fenetre.minimize()}>
+    <button class="controle" aria-label={t("Réduire")} onclick={() => fenetre.minimize()}>
       <Minus size={16} strokeWidth={2.4} />
     </button>
     <button
       class="controle"
-      aria-label={agrandie ? "Restaurer" : "Agrandir"}
+      aria-label={agrandie ? t("Restaurer") : t("Agrandir")}
       onclick={() => fenetre.toggleMaximize()}
     >
       {#if agrandie}
@@ -61,7 +62,7 @@
         <Square size={16} strokeWidth={2.4} />
       {/if}
     </button>
-    <button class="controle fermer" aria-label="Fermer" onclick={() => fenetre.close()}>
+    <button class="controle fermer" aria-label={t("Fermer")} onclick={() => fenetre.close()}>
       <X size={16} strokeWidth={2.4} />
     </button>
   </div>

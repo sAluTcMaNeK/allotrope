@@ -1,6 +1,6 @@
 ; Crochets de l'installateur NSIS (voir bundle.windows.nsis.installerHooks dans tauri.conf.json).
 ;
-; Ajoute « Convertir avec Allotrope » au clic droit de l'explorateur Windows, uniquement pour les
+; Ajoute « Convertir avec Allotrope » (ou « Convert with Allotrope ») au clic droit de l'explorateur Windows, uniquement pour les
 ; types de fichiers qu'Allotrope sait traiter, et le retire à la désinstallation.
 ; SHCTX = HKEY_CURRENT_USER pour une installation « pour moi », HKEY_LOCAL_MACHINE sinon.
 ;
@@ -9,8 +9,15 @@
 
 !define ALLOTROPE_CLE "Software\Classes\SystemFileAssociations"
 
+; Libellé du menu dans la langue de l'installateur (1036 = français), choisie d'après celle de Windows
+!macro AllotropeLibelle
+  StrCpy $R9 "Convert with Allotrope"
+  StrCmp $LANGUAGE 1036 0 +2
+    StrCpy $R9 "Convertir avec Allotrope"
+!macroend
+
 !macro AllotropeAjouterMenu EXTENSION
-  WriteRegStr SHCTX "${ALLOTROPE_CLE}\.${EXTENSION}\shell\Allotrope" "MUIVerb" "Convertir avec Allotrope"
+  WriteRegStr SHCTX "${ALLOTROPE_CLE}\.${EXTENSION}\shell\Allotrope" "MUIVerb" "$R9"
   WriteRegStr SHCTX "${ALLOTROPE_CLE}\.${EXTENSION}\shell\Allotrope" "Icon" "$INSTDIR\${MAINBINARYNAME}.exe,0"
   ; « Player » : pas de limite de 15 fichiers sélectionnés
   WriteRegStr SHCTX "${ALLOTROPE_CLE}\.${EXTENSION}\shell\Allotrope" "MultiSelectModel" "Player"
@@ -22,6 +29,13 @@
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
+  !insertmacro AllotropeLibelle
+  ; Formats proposés par d'anciennes versions (avec Word ou LibreOffice), qui ne le sont plus
+  !insertmacro AllotropeRetirerMenu "doc"
+  !insertmacro AllotropeRetirerMenu "dot"
+  !insertmacro AllotropeRetirerMenu "odt"
+  !insertmacro AllotropeRetirerMenu "ott"
+  !insertmacro AllotropeRetirerMenu "rtf"
   !insertmacro AllotropeAjouterMenu "jpg"
   !insertmacro AllotropeAjouterMenu "jpeg"
   !insertmacro AllotropeAjouterMenu "jfif"
@@ -78,14 +92,9 @@
   !insertmacro AllotropeAjouterMenu "amr"
   !insertmacro AllotropeAjouterMenu "mka"
   !insertmacro AllotropeAjouterMenu "pdf"
-  !insertmacro AllotropeAjouterMenu "doc"
   !insertmacro AllotropeAjouterMenu "docx"
   !insertmacro AllotropeAjouterMenu "docm"
-  !insertmacro AllotropeAjouterMenu "dot"
   !insertmacro AllotropeAjouterMenu "dotx"
-  !insertmacro AllotropeAjouterMenu "odt"
-  !insertmacro AllotropeAjouterMenu "ott"
-  !insertmacro AllotropeAjouterMenu "rtf"
   ; Prévient l'explorateur que les associations de fichiers ont changé
   System::Call "shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)"
 !macroend

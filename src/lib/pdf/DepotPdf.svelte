@@ -3,6 +3,7 @@
   import { Folder } from "@lucide/svelte";
   import formes from "../../../assets/allotrope-formes.svg";
   import { depot } from "../depot.svelte";
+  import { t } from "../i18n.svelte";
 
   interface Props {
     titre: string;
@@ -24,12 +25,12 @@
     <img src={formes} alt="" width="132" height="66" draggable="false" />
   {/if}
   <div class="textes">
-    <div class="titre">{depot.survol ? "Déposez pour ajouter" : titre}</div>
+    <div class="titre">{depot.survol ? t("Déposez pour ajouter") : titre}</div>
     <div class="aide">{aide}</div>
   </div>
   <button class="parcourir" onclick={onparcourir}>
     <Folder size={18} strokeWidth={2.6} />
-    Parcourir les fichiers
+    {t("Parcourir les fichiers")}
   </button>
   {#if !compacte}
     <div class="format"><span class="carre" style:background={couleur}></span>{formats}</div>

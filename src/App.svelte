@@ -28,6 +28,7 @@
     traiterMedia,
     annulerMedia,
     traitable,
+    viseUneTaille,
     type ElementFile,
     type Famille,
     type FormatImage,
@@ -41,6 +42,7 @@
   import type { DemandeOutilPdf, IdOutil } from "./lib/pdf/outils";
   import { EXTENSIONS_DOCUMENT } from "./lib/pdf/pdf";
   import { reglages } from "./lib/reglages.svelte";
+  import { t, tn } from "./lib/i18n.svelte";
   import { miseAJour, rechercherMiseAJour } from "./lib/mises-a-jour.svelte";
 
   /** Nombre maximal de traitements simultanés. */
@@ -87,10 +89,12 @@
   });
 
   const libelleLancement = $derived.by(() => {
-    if (enCours) return mode === "convertir" ? "Conversion en cours…" : "Compression en cours…";
+    if (enCours) return mode === "convertir" ? t("Conversion en cours…") : t("Compression en cours…");
     const n = aTraiter.length;
-    if (n === 0) return "Rien à traiter";
-    return `${mode === "convertir" ? "Convertir" : "Compresser"} ${n} fichier${n > 1 ? "s" : ""}`;
+    if (n === 0) return t("Rien à traiter");
+    return mode === "convertir"
+      ? tn(n, "Convertir {n} fichier", "Convertir {n} fichiers")
+      : tn(n, "Compresser {n} fichier", "Compresser {n} fichiers");
   });
 
   function naviguer(cible: Page) {
@@ -103,7 +107,7 @@
   /** Ouvre la page du préréglage et applique son outil et ses réglages. */
   function appliquerPrereglage(prereglage: Prereglage) {
     if (enCours) {
-      afficherMessage("Attendez la fin du traitement en cours pour changer de réglages.");
+      afficherMessage(t("Attendez la fin du traitement en cours pour changer de réglages."));
       return;
     }
     naviguer(prereglage.cible);
@@ -115,7 +119,7 @@
 
   /**
    * Ouvre un outil PDF avec le fichier choisi sur l'accueil, suivi des autres fichiers du même
-   * genre (PDF, ou documents Word / ODT / RTF) de la file : utile pour fusionner ou traiter un lot.
+   * genre (PDF, ou documents Word) de la file : utile pour fusionner ou traiter un lot.
    * Les outils qui ne prennent qu'un fichier gardent le premier, c'est-à-dire celui choisi.
    */
   function ouvrirOutilPdf(chemin: string, outil: IdOutil) {
@@ -132,7 +136,7 @@
   /** Enregistre l'outil et les réglages de la page affichée sous forme de préréglage. */
   function enregistrerPrereglage(nom: string): boolean {
     if (!famille) {
-      afficherMessage("Ouvrez la page Images, Vidéo ou Audio pour enregistrer ses réglages.");
+      afficherMessage(t("Ouvrez la page Images, Vidéo ou Audio pour enregistrer ses réglages."));
       return false;
     }
     const prereglage: Prereglage = {
@@ -146,7 +150,7 @@
     };
     reglages.prereglages.push(prereglage);
     prereglageActif = prereglage.id;
-    afficherMessage(`Préréglage « ${nom} » enregistré.`);
+    afficherMessage(t("Préréglage « {nom} » enregistré.", { nom }));
     return true;
   }
 
@@ -185,7 +189,12 @@
       infos = infos.filter((i) => i.famille === famille);
       if (ignores > 0) {
         afficherMessage(
-          `${ignores} fichier${ignores > 1 ? "s" : ""} ignoré${ignores > 1 ? "s" : ""} : ce ne sont pas des ${FAMILLES[famille].nom}.`,
+          tn(
+            ignores,
+            "{n} fichier ignoré : ce ne sont pas des {nom}.",
+            "{n} fichiers ignorés : ce ne sont pas des {nom}.",
+            { nom: FAMILLES[famille].nom },
+          ),
         );
       }
     }
@@ -246,7 +255,7 @@
   async function parcourir() {
     const choix = await open({
       multiple: true,
-      title: "Choisir les fichiers",
+      title: t("Choisir les fichiers"),
       filters: famille
         ? [{ name: FAMILLES[famille].libelle, extensions: FAMILLES[famille].extensions }]
         : undefined,
@@ -322,7 +331,9 @@
     if (reglages.miseAJourAuto) {
       rechercherMiseAJour(true).then(() => {
         if (miseAJour.etat.etape === "disponible") {
-          afficherMessage(`Allotrope ${miseAJour.etat.version} est disponible : Paramètres › Mises à jour.`);
+          afficherMessage(
+            t("Allotrope {version} est disponible : Paramètres › Mises à jour.", { version: miseAJour.etat.version }),
+          );
         }
       });
     }
@@ -385,7 +396,7 @@
                   <span class="pastille" style:background={FAMILLES[famille].couleur}></span>
                   {FAMILLES[famille].libelle}
                 {:else}
-                  Que voulez-vous {mode === "convertir" ? "convertir" : "compresser"} ?
+                  {mode === "convertir" ? t("Que voulez-vous convertir ?") : t("Que voulez-vous compresser ?")}
                 {/if}
               </h1>
               <ModeSwitch {mode} onmode={changerMode} desactive={enCours} />
@@ -407,7 +418,7 @@
               <FileQueue
                 elements={visibles}
                 {mode}
-                typeCompression={compression.type}
+                tailleVisee={viseUneTaille(compression)}
                 survol={depot.survol}
                 onajouter={parcourir}
                 onretirer={retirer}

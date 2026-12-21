@@ -9,6 +9,7 @@
   import QueueFooter from "../QueueFooter.svelte";
   import Segmented from "../Segmented.svelte";
   import { FAMILLES, analyserFichiers, formaterTaille, type InfoFichier } from "../fichiers";
+  import { t, tn } from "../i18n.svelte";
   import { recevoirDepots } from "../depot.svelte";
   import { dossierPour } from "../destination.svelte";
   import { imagesEnPdf, nomSansExtension, type FormatPage, type ResultatPdf as Resultat } from "./pdf";
@@ -40,7 +41,11 @@
     message =
       ignores === 0
         ? null
-        : `${ignores} fichier${ignores > 1 ? "s ignorés" : " ignoré"} : format d'image non pris en charge.`;
+        : tn(
+            ignores,
+            "{n} fichier ignoré : format d'image non pris en charge.",
+            "{n} fichiers ignorés : format d'image non pris en charge.",
+          );
     for (const info of lisibles) {
       if (!images.some((i) => i.chemin === info.chemin)) images.push(info);
     }
@@ -49,8 +54,8 @@
   async function parcourir() {
     const choix = await open({
       multiple: true,
-      title: "Choisir les images",
-      filters: [{ name: "Images", extensions: FAMILLES.image.extensions.concat("gif") }],
+      title: t("Choisir les images"),
+      filters: [{ name: t("Images"), extensions: FAMILLES.image.extensions.concat("gif") }],
     });
     if (choix) await ajouter(choix);
   }
@@ -83,8 +88,8 @@
 </script>
 
 <ToolLayout
-  titre="Images en PDF"
-  description="Rassemblez des photos ou des scans dans un PDF, une image par page."
+  titre={t("Images en PDF")}
+  description={t("Rassemblez des photos ou des scans dans un PDF, une image par page.")}
   {onretour}
 >
   {#if resultat}
@@ -97,55 +102,55 @@
     <p class="message">{message}</p>
   {/if}
 
-  <section class="panneau" aria-label="Mise en page">
+  <section class="panneau" aria-label={t("Mise en page")}>
     <div class="champ">
-      <div class="etiquette">Format des pages</div>
+      <div class="etiquette">{t("Format des pages")}</div>
       <Segmented
         options={[
           { id: "a4", libelle: "A4" },
-          { id: "image", libelle: "Taille de l'image" },
+          { id: "image", libelle: t("Taille de l'image") },
         ]}
         valeur={formatPage}
         onchange={(f) => (formatPage = f)}
-        etiquette="Format des pages"
+        etiquette={t("Format des pages")}
         desactive={enCours}
       />
     </div>
     {#if formatPage === "a4"}
       <div class="champ">
-        <div class="etiquette">Marges</div>
+        <div class="etiquette">{t("Marges")}</div>
         <Segmented
           options={[
-            { id: "aucune", libelle: "Aucune" },
-            { id: "petite", libelle: "Petites" },
-            { id: "normale", libelle: "Normales" },
+            { id: "aucune", libelle: t("Aucune") },
+            { id: "petite", libelle: t("Petites") },
+            { id: "normale", libelle: t("Normales") },
           ]}
           valeur={marge}
           onchange={(m) => (marge = m)}
-          etiquette="Marges"
+          etiquette={t("Marges")}
           desactive={enCours}
         />
       </div>
     {/if}
     <p class="note">
       {formatPage === "a4"
-        ? "Chaque image est centrée sur une page A4, en portrait ou en paysage selon sa forme."
-        : "Chaque page prend exactement les dimensions de son image."}
-      Les JPEG sont intégrés sans perte de qualité.
+        ? t("Chaque image est centrée sur une page A4, en portrait ou en paysage selon sa forme.")
+        : t("Chaque page prend exactement les dimensions de son image.")}
+      {t("Les JPEG sont intégrés sans perte de qualité.")}
     </p>
   </section>
 
   {#if images.length === 0}
     <DepotPdf
-      titre="Glissez vos images ici"
-      aide="Photos, scans, captures d'écran : rangez-les ensuite dans l'ordre des pages."
+      titre={t("Glissez vos images ici")}
+      aide={t("Photos, scans, captures d'écran : rangez-les ensuite dans l'ordre des pages.")}
       formats="JPG · PNG · WEBP · TIFF · SVG…"
       couleur="var(--famille-image)"
       onparcourir={parcourir}
     />
   {:else}
-    <section class="liste" aria-label="Images à assembler">
-      <h2>Pages <span class="compte">· {images.length} image{images.length > 1 ? "s" : ""}</span></h2>
+    <section class="liste" aria-label={t("Images à assembler")}>
+      <h2>{t("Pages")} <span class="compte">· {tn(images.length, "{n} image", "{n} images")}</span></h2>
       {#each images as image, index (image.chemin)}
         <LigneFichier
           position={index + 1}
@@ -167,8 +172,8 @@
     </section>
     <DepotPdf
       compacte
-      titre="Ajouter d'autres images"
-      aide="Glissez-les ici ou parcourez vos dossiers."
+      titre={t("Ajouter d'autres images")}
+      aide={t("Glissez-les ici ou parcourez vos dossiers.")}
       formats=""
       onparcourir={parcourir}
     />
@@ -177,7 +182,7 @@
   {#snippet pied()}
     {#if images.length > 0}
       <QueueFooter
-        libelle={enCours ? "Création du PDF…" : `Créer un PDF de ${images.length} page${images.length > 1 ? "s" : ""}`}
+        libelle={enCours ? t("Création du PDF…") : tn(images.length, "Créer un PDF de {n} page", "Créer un PDF de {n} pages")}
         desactive={enCours}
         onlancer={creer}
       />

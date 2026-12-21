@@ -1,6 +1,6 @@
 # Développer Allotrope
 
-Guide technique : installer l'environnement, compiler et publier une version. Pour la présentation du logiciel, voir le [README](README.md).
+Guide technique : installer l'environnement, compiler et publier une version. Pour la présentation du logiciel, voir le [README](README.fr.md) (page d'accueil GitHub en anglais : [README.md](README.md)).
 
 
 ## Structure
@@ -50,6 +50,21 @@ npm run tauri dev        # lance l'application en mode développement
 npm run tauri build      # produit l'installateur Windows (src-tauri/target/release/bundle/)
 npm run tauri icon chemin/vers/logo.png   # génère toutes les icônes à partir d'un PNG carré (1024×1024 conseillé)
 ```
+
+Vérifications avant de publier un changement :
+
+```powershell
+npm run check                                        # types de l'interface et traductions manquantes
+cargo test --manifest-path src-tauri/Cargo.toml      # tests du cœur Rust
+```
+
+## Traductions
+
+L'interface est écrite en français ; chaque texte affiché passe par `t("…")` (`src/lib/i18n.svelte.ts`) et sa
+version anglaise se trouve dans `src/lib/anglais.ts`. Pour ajouter un texte : l'écrire en français dans `t("…")`,
+puis ajouter la ligne correspondante dans `anglais.ts` (`npm run check` signale tout oubli).
+Côté Rust, les messages utilisent la macro `tr!("français", "english")` (`src-tauri/src/langue.rs`).
+Les deux README (`README.md` en anglais, `README.fr.md` en français) sont à modifier ensemble.
 
 ## Version portable (Windows)
 

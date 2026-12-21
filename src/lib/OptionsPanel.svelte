@@ -7,6 +7,7 @@
   import CompressionFields from "./CompressionFields.svelte";
   import Segmented from "./Segmented.svelte";
   import { FAMILLES, type Famille, type Mode, type OptionsCompression } from "./fichiers";
+  import { t } from "./i18n.svelte";
 
   interface Props {
     mode: Mode;
@@ -29,20 +30,19 @@
 {#if mode === "convertir" && !infos}
   <p class="astuce">
     <Info size={16} strokeWidth={2.6} />
-    Le format de sortie se choisit pour chaque fichier. Pour convertir tout un lot dans le même format,
-    choisissez d'abord un type de fichiers dans le menu.
+    {t("Le format de sortie se choisit pour chaque fichier. Pour convertir tout un lot dans le même format, choisissez d'abord un type de fichiers dans le menu.")}
   </p>
 {:else}
-  <section class="panneau" aria-label="Réglages">
+  <section class="panneau" aria-label={t("Réglages")}>
     {#if mode === "convertir" && infos}
       <div class="champ">
-        <div class="etiquette">Convertir en</div>
+        <div class="etiquette">{t("Convertir en")}</div>
         <span class="bascule">
           <Segmented
             options={infos.cibles}
             valeur={cible}
             onchange={oncible}
-            etiquette="Format de sortie"
+            etiquette={t("Format de sortie")}
             desactive={desactive || indisponible !== null}
           />
         </span>
@@ -50,8 +50,7 @@
       {#if famille === "image" && cible === "svg"}
         <p class="note">
           <Info size={16} strokeWidth={2.6} />
-          La vectorisation trace les contours de chaque zone de couleur : idéale pour les logos, icônes et
-          dessins en aplats. Une photo devient une image aux couleurs simplifiées, façon affiche.
+          {t("La vectorisation trace les contours de chaque zone de couleur : idéale pour les logos, icônes et dessins en aplats. Une photo devient une image aux couleurs simplifiées, façon affiche.")}
         </p>
       {/if}
     {:else if !indisponible}
@@ -59,7 +58,7 @@
       {#if famille === "audio"}
         <p class="note">
           <Info size={16} strokeWidth={2.6} />
-          Les fichiers sans perte (WAV, FLAC…) ne se compressent pas : convertissez-les en MP3, M4A ou OPUS.
+          {t("Les fichiers sans perte (WAV, FLAC…) ne se compressent pas : convertissez-les en MP3, M4A ou OPUS.")}
         </p>
       {/if}
     {/if}

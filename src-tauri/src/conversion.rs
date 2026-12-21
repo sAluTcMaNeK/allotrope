@@ -1,6 +1,7 @@
 //! Conversion d'images entre de nombreux formats, entièrement en local.
 //! Les fonctions `lire`, `encoder` et `enregistrer` sont aussi utilisées par le module `compression`.
 
+use crate::tr;
 use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, Rgb, RgbImage, RgbaImage};
@@ -127,7 +128,7 @@ pub async fn convertir_image(
 ) -> Result<ResultatConversion, String> {
     tauri::async_runtime::spawn_blocking(move || convertir(&source, &dossier, format, qualite))
         .await
-        .map_err(|e| format!("La conversion a été interrompue : {e}"))?
+        .map_err(|e| tr!("La conversion a été interrompue : {e}", "Conversion was interrupted: {e}"))?
 }
 
 /// Convertit `source` vers `format` dans `dossier`, sans jamais écraser un fichier existant.
@@ -137,7 +138,7 @@ pub fn convertir(
     format: FormatImage,
     qualite: u8,
 ) -> Result<ResultatConversion, String> {
-    let originaux = std::fs::read(source).map_err(|e| format!("Impossible d'ouvrir le fichier : {e}"))?;
+    let originaux = std::fs::read(source).map_err(|e| tr!("Impossible d'ouvrir le fichier : {e}", "Cannot open the file: {e}"))?;
     let image = lire(&originaux, &extension_de(source))?;
     let octets = encoder(&image, format, qualite)?;
     let chemin = enregistrer(dossier, &nom_sans_extension(source), format.extension(), &octets)?;
@@ -149,12 +150,12 @@ pub fn convertir(
 #[tauri::command]
 pub async fn apercu_image(chemin: PathBuf, cote_max: u32) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let octets = std::fs::read(&chemin).map_err(|e| format!("Impossible d'ouvrir le fichier : {e}"))?;
+        let octets = std::fs::read(&chemin).map_err(|e| tr!("Impossible d'ouvrir le fichier : {e}", "Cannot open the file: {e}"))?;
         let image = lire(&octets, &extension_de(&chemin))?;
         Ok(miniature_data_url(&image, cote_max.clamp(64, 2048)))
     })
     .await
-    .map_err(|e| format!("Aperçu interrompu : {e}"))?
+    .map_err(|e| tr!("Aperçu interrompu : {e}", "Preview interrupted: {e}"))?
 }
 
 /// Réduit l'image (sans jamais l'agrandir) puis l'encode : PNG si elle est transparente, JPEG sinon.
@@ -197,16 +198,16 @@ pub fn lire(octets: &[u8], extension: &str) -> Result<DynamicImage, String> {
         "svg" | "svgz" => return lire_svg(octets),
         "jxl" => {
             let decodeur = jxl_oxide::integration::JxlDecoder::new(Cursor::new(octets))
-                .map_err(|e| format!("Image JPEG XL illisible : {e}"))?;
+                .map_err(|e| tr!("Image JPEG XL illisible : {e}", "Unreadable JPEG XL image: {e}"))?;
             return DynamicImage::from_decoder(decodeur)
-                .map_err(|e| format!("Image JPEG XL illisible : {e}"));
+                .map_err(|e| tr!("Image JPEG XL illisible : {e}", "Unreadable JPEG XL image: {e}"));
         }
         _ => {}
     }
 
     let mut lecteur = ImageReader::new(Cursor::new(octets))
         .with_guessed_format()
-        .map_err(|e| format!("Impossible de lire le fichier : {e}"))?;
+        .map_err(|e| tr!("Impossible de lire le fichier : {e}", "Cannot read the file: {e}"))?;
     // Certains formats (TGA) n'ont pas de signature : on se fie alors à l'extension
     if lecteur.format().is_none() {
         if let Some(format) = ImageFormat::from_extension(extension) {
@@ -215,10 +216,10 @@ pub fn lire(octets: &[u8], extension: &str) -> Result<DynamicImage, String> {
     }
     let mut decodeur = lecteur
         .into_decoder()
-        .map_err(|e| format!("Format d'image non reconnu : {e}"))?;
+        .map_err(|e| tr!("Format d'image non reconnu : {e}", "Unrecognized image format: {e}"))?;
     let orientation = decodeur.orientation().ok();
     let mut image =
-        DynamicImage::from_decoder(decodeur).map_err(|e| format!("Image illisible : {e}"))?;
+        DynamicImage::from_decoder(decodeur).map_err(|e| tr!("Image illisible : {e}", "Unreadable image: {e}"))?;
     if let Some(orientation) = orientation {
         image.apply_orientation(orientation);
     }
@@ -236,13 +237,13 @@ fn lire_svg(octets: &[u8]) -> Result<DynamicImage, String> {
     let mut options = usvg::Options::default();
     // Polices installées sur l'ordinateur, pour les SVG qui contiennent du texte
     options.fontdb_mut().load_system_fonts();
-    let arbre = usvg::Tree::from_data(octets, &options).map_err(|e| format!("SVG illisible : {e}"))?;
+    let arbre = usvg::Tree::from_data(octets, &options).map_err(|e| tr!("SVG illisible : {e}", "Unreadable SVG: {e}"))?;
 
     let taille = arbre.size();
     let echelle = (TAILLE_MIN_SVG / taille.width().max(taille.height())).max(1.0);
     let largeur = (taille.width() * echelle).round().max(1.0) as u32;
     let hauteur = (taille.height() * echelle).round().max(1.0) as u32;
-    let mut pixmap = tiny_skia::Pixmap::new(largeur, hauteur).ok_or("SVG de dimensions invalides")?;
+    let mut pixmap = tiny_skia::Pixmap::new(largeur, hauteur).ok_or_else(|| tr!("SVG de dimensions invalides", "SVG with invalid dimensions"))?;
     resvg::render(&arbre, tiny_skia::Transform::from_scale(echelle, echelle), &mut pixmap.as_mut());
 
     // tiny-skia stocke des couleurs « prémultipliées » par la transparence : on les remet à l'endroit
@@ -254,7 +255,7 @@ fn lire_svg(octets: &[u8]) -> Result<DynamicImage, String> {
             [c.red(), c.green(), c.blue(), c.alpha()]
         })
         .collect();
-    let rgba = RgbaImage::from_raw(largeur, hauteur, pixels).ok_or("Rendu SVG incomplet")?;
+    let rgba = RgbaImage::from_raw(largeur, hauteur, pixels).ok_or_else(|| tr!("Rendu SVG incomplet", "Incomplete SVG rendering"))?;
     Ok(DynamicImage::ImageRgba8(rgba))
 }
 
@@ -316,7 +317,7 @@ pub fn encoder(image: &DynamicImage, format: FormatImage, qualite: u8) -> Result
         // BMP, GIF, TGA, QOI (et PNG / TIFF flottants) : pixels 8 bits
         _ => en_8_bits(image).write_to(&mut curseur, format.format_image()),
     };
-    resultat.map_err(|e| format!("Échec de l'encodage : {e}"))?;
+    resultat.map_err(|e| tr!("Échec de l'encodage : {e}", "Encoding failed: {e}"))?;
     Ok(octets)
 }
 
@@ -342,7 +343,7 @@ fn vectoriser(image: &DynamicImage) -> Result<String, String> {
     };
     // Réglages par défaut de vtracer : couleur, courbes lissées (splines), zones empilées
     let svg = vtracer::convert(couleurs, vtracer::Config::default())
-        .map_err(|e| format!("Échec de la vectorisation : {e}"))?;
+        .map_err(|e| tr!("Échec de la vectorisation : {e}", "Vectorization failed: {e}"))?;
     let (l, h) = (svg.width, svg.height);
     let texte = svg.to_string();
     // Le dessin garde les dimensions de l'image d'origine, même s'il a été calculé en plus petit
@@ -356,14 +357,14 @@ fn vectoriser(image: &DynamicImage) -> Result<String, String> {
 /// Écrit `octets` dans `dossier/nom.extension` (ou `nom (2).extension`…) et renvoie le chemin choisi.
 pub fn enregistrer(dossier: &Path, nom: &str, extension: &str, octets: &[u8]) -> Result<PathBuf, String> {
     std::fs::create_dir_all(dossier)
-        .map_err(|e| format!("Impossible de créer le dossier de destination : {e}"))?;
+        .map_err(|e| tr!("Impossible de créer le dossier de destination : {e}", "Cannot create the destination folder: {e}"))?;
     let (chemin, mut fichier) = creer_fichier_libre(dossier, nom, extension)
-        .map_err(|e| format!("Impossible de créer le fichier de sortie : {e}"))?;
+        .map_err(|e| tr!("Impossible de créer le fichier de sortie : {e}", "Cannot create the output file: {e}"))?;
     if let Err(e) = fichier.write_all(octets) {
         // Ne pas laisser de fichier à moitié écrit
         drop(fichier);
         let _ = std::fs::remove_file(&chemin);
-        return Err(format!("Échec de l'écriture : {e}"));
+        return Err(tr!("Échec de l'écriture : {e}", "Write failed: {e}"));
     }
     Ok(chemin)
 }

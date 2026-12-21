@@ -85,7 +85,7 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: Allotrope v__VERSION__
-          releaseBody: "Voir les nouveautés ci-dessous. Toutes les conversions restent 100 % locales."
+          releaseBody: "See what's new below. All conversions stay 100% on your computer."
           releaseDraft: true
           prerelease: false
           # latest.json : fichier lu par les mises à jour automatiques

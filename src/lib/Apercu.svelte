@@ -7,6 +7,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { ArrowRight, Folder, ImageOff, X } from "@lucide/svelte";
   import { FAMILLES, LIBELLES_FORMAT, formaterTaille, type ElementFile, type Mode } from "./fichiers";
+  import { pourcent, t } from "./i18n.svelte";
 
   interface Props {
     element: ElementFile;
@@ -60,16 +61,16 @@
   <div class="cadre">
     <header>
       <div>
-        <h2 id="titre-apercu">Avant / après</h2>
+        <h2 id="titre-apercu">{t("Avant / après")}</h2>
         <div class="nom" title={info.chemin}>{info.nom}</div>
       </div>
-      <button class="carre" aria-label="Fermer l'aperçu" onclick={() => dialogue?.close()}>
+      <button class="carre" aria-label={t("Fermer l'aperçu")} onclick={() => dialogue?.close()}>
         <X size={18} strokeWidth={2.4} />
       </button>
     </header>
 
     <div class="comparaison">
-      {#each [{ titre: "Avant", url: avant, sans: sansAvant, format: info.extension.toUpperCase(), taille: info.taille }, { titre: "Après", url: apres, sans: sansApres, format: extensionApres, taille: resultat?.taille ?? 0 }] as cote, i (cote.titre)}
+      {#each [{ titre: t("Avant"), url: avant, sans: sansAvant, format: info.extension.toUpperCase(), taille: info.taille }, { titre: t("Après"), url: apres, sans: sansApres, format: extensionApres, taille: resultat?.taille ?? 0 }] as cote, i (cote.titre)}
         {#if i === 1}
           <span class="fleche" aria-hidden="true"><ArrowRight size={22} strokeWidth={2.6} /></span>
         {/if}
@@ -78,7 +79,7 @@
             {#if estImage && cote.url}
               <img src={cote.url} alt={`${cote.titre} : ${info.nom}`} />
             {:else if estImage && !cote.sans}
-              <span class="chargement">Chargement…</span>
+              <span class="chargement">{t("Chargement…")}</span>
             {:else}
               <div class="badge" style:background={famille?.couleur} style:color={famille?.texte}>
                 {#if estImage}<ImageOff size={22} strokeWidth={2.4} />{:else}{cote.format.slice(0, 4)}{/if}
@@ -95,18 +96,18 @@
 
     <footer>
       {#if ecart < 0}
-        <div class="pastille succes">−{Math.abs(ecart)} % · {formaterTaille(difference)} gagnés</div>
+        <div class="pastille succes">−{pourcent(Math.abs(ecart))} · {t("{taille} gagnés", { taille: formaterTaille(difference) })}</div>
       {:else if ecart > 0}
         <div class="pastille neutre">
-          +{ecart} % · {mode === "convertir" ? "le nouveau format est plus lourd" : "plus lourd"}
+          +{pourcent(ecart)} · {mode === "convertir" ? t("le nouveau format est plus lourd") : t("plus lourd")}
         </div>
       {:else}
-        <div class="pastille neutre">Poids identique</div>
+        <div class="pastille neutre">{t("Poids identique")}</div>
       {/if}
       {#if resultat?.chemin}
         <button class="secondaire" onclick={() => resultat?.chemin && onouvrir(resultat.chemin)}>
           <Folder size={18} strokeWidth={2.4} />
-          Afficher dans le dossier
+          {t("Afficher dans le dossier")}
         </button>
       {/if}
     </footer>

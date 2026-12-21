@@ -3,6 +3,7 @@
   import { Check, Folder } from "@lucide/svelte";
   import { revealItemInDir } from "@tauri-apps/plugin-opener";
   import { formaterTaille } from "../fichiers";
+  import { t, tn } from "../i18n.svelte";
   import type { ResultatPdf } from "./pdf";
 
   interface Props {
@@ -17,16 +18,16 @@
 <div class="resultat" role="status">
   <span class="coche"><Check size={22} strokeWidth={3} /></span>
   <div class="infos">
-    <div class="titre">PDF créé</div>
+    <div class="titre">{t("PDF créé")}</div>
     <div class="meta">
-      {nom} · {resultat.pages} page{resultat.pages > 1 ? "s" : ""} · {formaterTaille(resultat.taille)}
+      {nom} · {tn(resultat.pages, "{n} page", "{n} pages")} · {formaterTaille(resultat.taille)}
     </div>
   </div>
   <button class="secondaire" onclick={() => revealItemInDir(resultat.chemin)}>
     <Folder size={16} strokeWidth={2.6} />
-    Afficher dans le dossier
+    {t("Afficher dans le dossier")}
   </button>
-  <button class="secondaire" onclick={onrecommencer}>Recommencer</button>
+  <button class="secondaire" onclick={onrecommencer}>{t("Recommencer")}</button>
 </div>
 
 <style>

@@ -7,9 +7,9 @@
   import CompressionPdfTool from "./CompressionPdfTool.svelte";
   import ExtractionImagesTool from "./ExtractionImagesTool.svelte";
   import PdfEnImagesTool from "./PdfEnImagesTool.svelte";
-  import PdfVersTexteTool from "./PdfVersTexteTool.svelte";
-  import DocumentVersPdfTool from "./DocumentVersPdfTool.svelte";
+  import WordTool from "./WordTool.svelte";
   import { depot } from "../depot.svelte";
+  import { t } from "../i18n.svelte";
   import { OUTILS_PDF as OUTILS, type DemandeOutilPdf, type IdOutil } from "./outils";
 
   interface Props {
@@ -46,16 +46,15 @@
 {:else if ouvert === "en-images"}
   <PdfEnImagesTool onretour={retour} />
 {:else if ouvert === "pdf-texte"}
-  <PdfVersTexteTool onretour={retour} />
+  <WordTool sens="pdf-vers-word" onretour={retour} />
 {:else if ouvert === "word"}
-  <DocumentVersPdfTool onretour={retour} />
+  <WordTool sens="word-vers-pdf" onretour={retour} />
 {:else}
   <div class="accueil">
     <header>
-      <h1>Outils PDF</h1>
+      <h1>{t("Outils PDF")}</h1>
       <p class="description">
-        Choisissez un outil. Vos documents restent sur votre ordinateur, et les originaux ne sont
-        jamais modifiés.
+        {t("Choisissez un outil. Vos documents restent sur votre ordinateur, et les originaux ne sont jamais modifiés.")}
       </p>
     </header>
 

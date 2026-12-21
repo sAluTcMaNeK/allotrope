@@ -1,20 +1,23 @@
 //! Images contenues dans les PDF : compression (réencodage) et extraction.
 //!
 //! - `decoder` transforme une image du PDF en pixels (gris, RVB, CMJN, palette, transparence) ;
-//! - `compresser_pdf` réencode les images, par taux ou pour viser une taille de fichier ;
+//! - `compresser_pdf` réencode les images pour atteindre le poids demandé (taux ou taille cible) ;
 //! - `analyser_images_pdf` / `extraire_images_pdf` listent les images (avec miniatures) et les
 //!   enregistrent, une par une dans un dossier ou toutes dans une archive ZIP.
 
-use crate::compression::qualite_pour;
+use crate::compression::{cible_pour_taux, nom_compresse, QUALITE_CONFORT};
 use crate::conversion::{creer_fichier_libre, encoder, enregistrer, nom_sans_extension, FormatImage};
 use crate::export_pages::creer_dossier_libre;
+use crate::langue::taille_lisible;
 use crate::pdf::charger;
+use crate::tr;
 use base64::Engine;
 use image::imageops::FilterType;
 use image::{DynamicImage, GrayImage, ImageFormat, RgbImage};
 use lopdf::{Document, Object, ObjectId, Stream};
 use rayon::prelude::*;
 use serde::Serialize;
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::io::{Cursor, Write};
 use std::path::{Path, PathBuf};
@@ -222,16 +225,18 @@ fn decoder(document: &Document, flux: &Stream) -> Option<DynamicImage> {
 
 // --- Compression ---
 
-/// Image du PDF que l'on peut réencoder en JPEG sans changer son espace de couleur (gris ou RVB).
+/// Image du PDF que l'on peut réencoder en JPEG (gris ou RVB ; les palettes deviennent du RVB).
 struct Candidat {
     id: ObjectId,
     image: DynamicImage,
     gris: bool,
+    /// Poids actuel de l'image dans le PDF, en octets.
     taille: usize,
 }
 
-/// Images à réencoder : 8 bits, gris ou RVB, compressées sans perte ou en JPEG, sans masque binaire
-/// ni table de décodage, et assez grandes pour que cela en vaille la peine. Décodées en parallèle.
+/// Images à réencoder : 8 bits, gris, RVB ou palette, compressées sans perte ou en JPEG, sans masque
+/// par couleur ni table de décodage, et assez grandes pour que cela en vaille la peine.
+/// Décodées en parallèle.
 fn candidats(document: &Document) -> Vec<Candidat> {
     let masques = ids_masques(document);
     let ids: Vec<ObjectId> = document
@@ -246,13 +251,15 @@ fn candidats(document: &Document) -> Vec<Candidat> {
             let entier = |cle: &[u8]| flux.dict.get(cle).and_then(Object::as_i64).ok();
             let gris = match lire_espace(document, flux.dict.get(b"ColorSpace").ok()?)? {
                 Espace::Gris => true,
-                Espace::Rvb => false,
-                _ => return None,
+                Espace::Rvb | Espace::Palette { .. } => false,
+                Espace::Cmjn => return None,
             };
-            let filtres = filtres(flux);
-            let filtres_ok = matches!(filtres.as_slice(), [] | [_]) && filtres.iter().all(|f| f == b"DCTDecode" || f == b"FlateDecode");
+            let filtres_ok = filtres(flux).iter().all(|f| f == b"DCTDecode" || f == b"FlateDecode");
+            // « Mask » sous forme de liste : une couleur précise est transparente, le JPEG la changerait
+            let masque_couleur = flux.dict.get(b"Mask").is_ok_and(|m| resoudre(document, m).as_array().is_ok());
             if entier(b"BitsPerComponent").unwrap_or(8) != 8
                 || flux.dict.has(b"Decode")
+                || masque_couleur
                 || !filtres_ok
                 || entier(b"Width")? * entier(b"Height")? < 96 * 96
             {
@@ -263,108 +270,144 @@ fn candidats(document: &Document) -> Vec<Candidat> {
         .collect()
 }
 
-/// Copie le document, réencode les images en JPEG (`qualite`, plus grand côté limité à `cote_max`),
-/// puis l'enregistre de façon compacte. Renvoie les octets et le nombre d'images allégées.
-fn appliquer(base: &Document, candidats: &[Candidat], qualite: u8, cote_max: Option<u32>) -> Result<(Vec<u8>, u32), String> {
-    let remplacements: Vec<(ObjectId, Vec<u8>, u32, u32)> = candidats
+/// Image réencodée, prête à remplacer celle du PDF.
+struct Remplacement {
+    id: ObjectId,
+    jpeg: Vec<u8>,
+    largeur: u32,
+    hauteur: u32,
+    gris: bool,
+    /// Octets gagnés par rapport à l'image actuelle.
+    gain: u64,
+}
+
+/// Réencode les images en JPEG (`qualite`, plus grand côté limité à `cote_max`), en parallèle.
+/// Une image que cela n'allège pas est laissée telle quelle.
+fn reencoder(candidats: &[Candidat], qualite: u8, cote_max: u32) -> Vec<Remplacement> {
+    candidats
         .par_iter()
         .filter_map(|c| {
-            let reduite = cote_max.is_some_and(|max| c.image.width() > max || c.image.height() > max);
-            let image = match cote_max {
-                Some(max) if reduite => c.image.resize(max, max, FilterType::Lanczos3),
-                _ => c.image.clone(),
+            let image = if c.image.width() > cote_max || c.image.height() > cote_max {
+                Cow::Owned(c.image.resize(cote_max, cote_max, FilterType::Lanczos3))
+            } else {
+                Cow::Borrowed(&c.image)
             };
-            let image = if c.gris { DynamicImage::ImageLuma8(image.to_luma8()) } else { DynamicImage::ImageRgb8(image.to_rgb8()) };
+            let (largeur, hauteur) = (image.width(), image.height());
+            let image =
+                if c.gris { DynamicImage::ImageLuma8(image.to_luma8()) } else { DynamicImage::ImageRgb8(image.to_rgb8()) };
             let mut jpeg = Vec::new();
             image
                 .write_with_encoder(image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, qualite))
                 .ok()?;
-            // On ne remplace que si le gain est réel (au moins 10 %) ou si l'image a été réduite
-            (reduite || jpeg.len() * 10 < c.taille * 9).then(|| (c.id, jpeg, image.width(), image.height()))
+            let gain = c.taille.checked_sub(jpeg.len()).filter(|g| *g > 0)? as u64;
+            Some(Remplacement { id: c.id, jpeg, largeur, hauteur, gris: c.gris, gain })
         })
-        .collect();
+        .collect()
+}
 
-    let mut document = base.clone();
-    let nombre = remplacements.len() as u32;
-    for (id, jpeg, largeur, hauteur) in remplacements {
-        if let Ok(Object::Stream(flux)) = document.get_object_mut(id) {
-            flux.dict.set("Filter", "DCTDecode");
-            flux.dict.remove(b"DecodeParms");
-            flux.dict.set("Width", largeur as i64);
-            flux.dict.set("Height", hauteur as i64);
-            flux.dict.set("BitsPerComponent", 8);
-            flux.set_content(jpeg);
-        }
-    }
-
-    // Supprime les objets inutilisés, compresse les flux restants sans perte,
-    // puis regroupe les petits objets dans des « flux d'objets » (PDF 1.5+)
-    document.prune_objects();
-    document.compress();
+/// Enregistre le document de façon compacte (petits objets regroupés dans des « flux d'objets », PDF 1.5+).
+fn ecrire(document: &mut Document) -> Result<Vec<u8>, String> {
     if document.version.as_str() < "1.5" {
         document.version = "1.5".into();
     }
     let mut octets = Vec::new();
     let options = lopdf::SaveOptions::builder().use_object_streams(true).use_xref_streams(true).build();
-    document.save_with_options(&mut octets, options).map_err(|e| format!("Échec de l'écriture du PDF : {e}"))?;
-    Ok((octets, nombre))
+    document
+        .save_with_options(&mut octets, options)
+        .map_err(|e| tr!("Échec de l'écriture du PDF : {e}", "Failed to write the PDF: {e}"))?;
+    Ok(octets)
 }
 
-/// Cherche le PDF le plus fidèle qui tienne dans `cible` octets : on baisse d'abord la qualité des images,
-/// puis, si cela ne suffit pas, leurs dimensions (par paliers de 25 %).
-fn viser(base: &Document, candidats: &[Candidat], cible: u64, taille_max: Option<u32>) -> Result<(Vec<u8>, u32), String> {
-    let (sans_perte, _) = appliquer(base, &[], 0, None)?;
-    let mut plus_petit = sans_perte.len() as u64;
-    if plus_petit <= cible {
-        return Ok((sans_perte, 0));
+/// Copie le document en y remplaçant les images réencodées, et renvoie le PDF obtenu.
+fn remplacer(base: &Document, remplacements: Vec<Remplacement>) -> Result<Vec<u8>, String> {
+    let mut document = base.clone();
+    for r in remplacements {
+        if let Ok(Object::Stream(flux)) = document.get_object_mut(r.id) {
+            flux.dict.set("Filter", "DCTDecode");
+            flux.dict.remove(b"DecodeParms");
+            flux.dict.set("ColorSpace", if r.gris { "DeviceGray" } else { "DeviceRGB" });
+            flux.dict.set("Width", r.largeur as i64);
+            flux.dict.set("Height", r.hauteur as i64);
+            flux.dict.set("BitsPerComponent", 8);
+            flux.set_content(r.jpeg);
+        }
     }
-    let impossible = |plus_petit: u64| {
-        format!(
-            "Impossible d'atteindre {} : le plus petit résultat obtenu pèse {} (le texte et les polices ne se réduisent pas)",
-            taille_lisible(cible),
-            taille_lisible(plus_petit)
-        )
-    };
-    if candidats.is_empty() {
-        return Err(impossible(plus_petit));
+    // Les palettes remplacées ne servent plus à rien
+    document.prune_objects();
+    ecrire(&mut document)
+}
+
+/// PDF obtenu par `viser`.
+struct Essai {
+    octets: Vec<u8>,
+    /// Nombre d'images réencodées.
+    images: u32,
+    atteint: bool,
+}
+
+/// Plus grand côté des images quand la cible est hors d'atteinte : allège sans rien rendre illisible.
+const COTE_RAISONNABLE: u32 = 1600;
+
+/// Cherche le PDF le plus fidèle qui tienne dans `cible` octets : on baisse d'abord la qualité des
+/// images, puis, si cela ne suffit pas, leurs dimensions. `base` est déjà optimisé sans perte.
+fn viser(base: &Document, candidats: &[Candidat], cible: u64, taille_max: Option<u32>) -> Result<Essai, String> {
+    let sans_perte = ecrire(&mut base.clone())?;
+    let poids_sans_perte = sans_perte.len() as u64;
+    let plus_grand_cote = candidats.iter().map(|c| c.image.width().max(c.image.height())).max().unwrap_or(0);
+    let a_reduire = taille_max.is_some_and(|max| plus_grand_cote > max);
+    if candidats.is_empty() || (poids_sans_perte <= cible && !a_reduire) {
+        return Ok(Essai { octets: sans_perte, images: 0, atteint: poids_sans_perte <= cible });
     }
 
-    let plus_grand_cote = candidats.iter().map(|c| c.image.width().max(c.image.height())).max().unwrap_or(0);
+    // Poids du PDF sans avoir à l'écrire à chaque essai : seules les images changent
+    let poids = |r: &[Remplacement]| poids_sans_perte.saturating_sub(r.iter().map(|r| r.gain).sum());
+    // Ce que l'on ne sait pas réduire : texte, polices, dessins
+    let fixe = poids_sans_perte.saturating_sub(candidats.iter().map(|c| c.taille as u64).sum());
+
     let mut cote = taille_max.unwrap_or(plus_grand_cote).min(plus_grand_cote);
-    for _ in 0..7 {
-        // Dichotomie sur la qualité (pas de 5) : on garde la plus haute qui tient dans la cible
-        let (mut bas, mut haut) = (2u8, 18u8); // qualité = 5 × palier : de 10 à 90
-        let mut meilleur = None;
-        while bas <= haut {
-            let palier = (bas + haut) / 2;
-            let (octets, nombre) = appliquer(base, candidats, palier * 5, Some(cote))?;
-            plus_petit = plus_petit.min(octets.len() as u64);
-            if octets.len() as u64 <= cible {
-                meilleur = Some((octets, nombre));
-                bas = palier + 1;
-            } else {
-                haut = palier - 1;
+    let mut qualite = None;
+    if fixe < cible {
+        for _ in 0..12 {
+            let plancher = poids(&reencoder(candidats, QUALITE_CONFORT, cote));
+            if plancher <= cible {
+                // Dichotomie : la qualité la plus haute qui tient dans la cible
+                let (mut bas, mut haut) = (QUALITE_CONFORT, 95);
+                while bas < haut {
+                    let milieu = (bas + haut).div_ceil(2);
+                    if poids(&reencoder(candidats, milieu, cote)) <= cible {
+                        bas = milieu;
+                    } else {
+                        haut = milieu - 1;
+                    }
+                }
+                qualite = Some(bas);
+                break;
+            }
+            // Le poids des images suit à peu près leur surface
+            let echelle = ((cible - fixe) as f64 / (plancher.saturating_sub(fixe)).max(1) as f64).sqrt();
+            cote = (cote as f64 * echelle.clamp(0.5, 0.92)) as u32;
+            if cote < 150 {
+                break;
             }
         }
-        if let Some(resultat) = meilleur {
-            return Ok(resultat);
-        }
-        cote = cote * 3 / 4;
-        if cote < 200 {
-            break;
-        }
     }
-    Err(impossible(plus_petit))
-}
 
-/// « 512 Ko », « 1,5 Mo » : pour les messages d'erreur.
-fn taille_lisible(octets: u64) -> String {
-    let (valeur, unite) = if octets >= 1024 * 1024 {
-        (octets as f64 / (1024.0 * 1024.0), "Mo")
-    } else {
-        (octets as f64 / 1024.0, "Ko")
+    let (mut qualite, cote) = match qualite {
+        Some(qualite) => (qualite, cote),
+        None => (QUALITE_CONFORT, taille_max.unwrap_or(COTE_RAISONNABLE).min(COTE_RAISONNABLE)),
     };
-    format!("{valeur:.1} {unite}").replace('.', ",").replace(",0 ", " ")
+    loop {
+        let remplacements = reencoder(candidats, qualite, cote);
+        let (images, estime) = (remplacements.len() as u32, poids(&remplacements));
+        let octets = remplacer(base, remplacements)?;
+        let atteint = octets.len() as u64 <= cible;
+        // L'estimation est juste à quelques octets près : au pire, une qualité un cran plus bas suffit
+        if !atteint && estime <= cible && qualite > QUALITE_CONFORT {
+            qualite -= 1;
+            continue;
+        }
+        return Ok(Essai { octets, images, atteint });
+    }
 }
 
 /// Résultat renvoyé à l'interface.
@@ -376,10 +419,12 @@ pub struct ResultatCompressionPdf {
     pub taille: u64,
     /// Nombre d'images réencodées.
     pub images: u32,
+    /// Faux si le PDF a maigri, mais moins que demandé (texte et polices ne se réduisent pas).
+    pub objectif_atteint: bool,
 }
 
 /// Compresse `source` dans `dossier/nom (compressé).pdf`, comme pour les images :
-/// - `taux` (5 à 95) règle la qualité des images quand il n'y a pas de taille cible ;
+/// - `taux` : réduction de poids voulue, en pourcentage, quand il n'y a pas de taille cible ;
 /// - `taille_cible` : poids visé pour le PDF, en octets ;
 /// - `taille_max` : plus grand côté autorisé pour les images, en pixels.
 #[tauri::command]
@@ -392,7 +437,7 @@ pub async fn compresser_pdf(
 ) -> Result<ResultatCompressionPdf, String> {
     tauri::async_runtime::spawn_blocking(move || compresser(&source, &dossier, taux, taille_cible, taille_max))
         .await
-        .map_err(|e| format!("Compression interrompue : {e}"))?
+        .map_err(|e| tr!("Compression interrompue : {e}", "Compression interrupted: {e}"))?
 }
 
 pub fn compresser(
@@ -404,19 +449,33 @@ pub fn compresser(
 ) -> Result<ResultatCompressionPdf, String> {
     let taille_originale = std::fs::metadata(source).map(|m| m.len()).unwrap_or(u64::MAX);
     if taille_cible.is_some_and(|cible| taille_originale <= cible) {
-        return Ok(ResultatCompressionPdf { chemin: None, taille: taille_originale, images: 0 });
+        return Ok(ResultatCompressionPdf { chemin: None, taille: taille_originale, images: 0, objectif_atteint: true });
     }
-    let base = charger(source)?;
+    let cible = taille_cible.unwrap_or_else(|| cible_pour_taux(taille_originale, taux));
+    let mut base = charger(source)?;
+    // Optimisation sans perte : retire les objets inutilisés et compresse les flux qui ne l'étaient pas
+    base.prune_objects();
+    base.compress();
     let candidats = candidats(&base);
-    let (octets, images) = match taille_cible {
-        Some(cible) => viser(&base, &candidats, cible, taille_max)?,
-        None => appliquer(&base, &candidats, qualite_pour(taux), taille_max)?,
-    };
-    if octets.len() as u64 >= taille_originale {
-        return Ok(ResultatCompressionPdf { chemin: None, taille: taille_originale, images: 0 });
+    let Essai { octets, images, atteint } = viser(&base, &candidats, cible, taille_max)?;
+    let taille = octets.len() as u64;
+    if !atteint && taille_cible.is_some() {
+        let (voulue, obtenue) = (taille_lisible(cible), taille_lisible(taille));
+        return Err(tr!(
+            "Impossible d'atteindre {voulue} : le plus petit résultat raisonnable pèse {obtenue} (le texte et les polices ne se réduisent pas)",
+            "Cannot reach {voulue}: the smallest reasonable result is {obtenue} (text and fonts cannot be reduced)"
+        ));
     }
-    let chemin = enregistrer(dossier, &format!("{} (compressé)", nom_sans_extension(source)), "pdf", &octets)?;
-    Ok(ResultatCompressionPdf { chemin: Some(chemin), taille: octets.len() as u64, images })
+    if taille >= taille_originale {
+        return Ok(ResultatCompressionPdf {
+            chemin: None,
+            taille: taille_originale,
+            images: 0,
+            objectif_atteint: atteint,
+        });
+    }
+    let chemin = enregistrer(dossier, &nom_compresse(source), "pdf", &octets)?;
+    Ok(ResultatCompressionPdf { chemin: Some(chemin), taille, images, objectif_atteint: atteint })
 }
 
 // --- Extraction ---
@@ -512,7 +571,7 @@ pub async fn analyser_images_pdf(source: PathBuf) -> Result<Vec<ImageTrouvee>, S
             .collect())
     })
     .await
-    .map_err(|e| format!("Analyse interrompue : {e}"))?
+    .map_err(|e| tr!("Analyse interrompue : {e}", "Analysis interrupted: {e}"))?
 }
 
 /// Résultat de l'extraction.
@@ -552,12 +611,12 @@ pub async fn extraire_images_pdf(
 ) -> Result<ResultatExtraction, String> {
     tauri::async_runtime::spawn_blocking(move || extraire(&source, &ids, &dossier, zip))
         .await
-        .map_err(|e| format!("Extraction interrompue : {e}"))?
+        .map_err(|e| tr!("Extraction interrompue : {e}", "Extraction interrupted: {e}"))?
 }
 
 pub fn extraire(source: &Path, ids: &[String], dossier: &Path, zip: bool) -> Result<ResultatExtraction, String> {
     if ids.is_empty() {
-        return Err("Choisissez au moins une image".into());
+        return Err(tr!("Choisissez au moins une image", "Choose at least one image"));
     }
     let document = charger(source)?;
     let voulues: HashSet<ObjectId> = ids
@@ -595,14 +654,14 @@ pub fn extraire(source: &Path, ids: &[String], dossier: &Path, zip: bool) -> Res
         .map(|(id, _)| fichier_image(&document, document.get_object(*id).ok()?.as_stream().ok()?))
         .collect();
 
-    std::fs::create_dir_all(dossier).map_err(|e| format!("Impossible de créer le dossier de destination : {e}"))?;
+    std::fs::create_dir_all(dossier).map_err(|e| tr!("Impossible de créer le dossier de destination : {e}", "Cannot create the destination folder: {e}"))?;
     let base = format!("{} (images)", nom_sans_extension(source));
     let mut nombre = 0;
     let echecs = contenus.iter().filter(|c| c.is_none()).count() as u32;
 
     let chemin = if zip {
         let (chemin, fichier) = creer_fichier_libre(dossier, &base, "zip")
-            .map_err(|e| format!("Impossible de créer l'archive : {e}"))?;
+            .map_err(|e| tr!("Impossible de créer l'archive : {e}", "Cannot create the archive: {e}"))?;
         // Images déjà compressées (JPEG, PNG) : rangées telles quelles, sans recompression inutile
         let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
         let mut archive = zip::ZipWriter::new(fichier);
@@ -619,14 +678,14 @@ pub fn extraire(source: &Path, ids: &[String], dossier: &Path, zip: bool) -> Res
         })();
         if let Err(e) = resultat {
             let _ = std::fs::remove_file(&chemin);
-            return Err(format!("Échec de l'écriture de l'archive : {e}"));
+            return Err(tr!("Échec de l'écriture de l'archive : {e}", "Failed to write the archive: {e}"));
         }
         chemin
     } else {
         let sous_dossier = creer_dossier_libre(dossier, &base)?;
         for (nom, contenu) in noms.iter().zip(&contenus) {
             if let Some(contenu) = contenu {
-                std::fs::write(sous_dossier.join(nom), contenu).map_err(|e| format!("Échec de l'écriture de « {nom} » : {e}"))?;
+                std::fs::write(sous_dossier.join(nom), contenu).map_err(|e| tr!("Échec de l'écriture de « {nom} » : {e}", "Failed to write “{nom}”: {e}"))?;
                 nombre += 1;
             }
         }
@@ -667,6 +726,33 @@ mod tests {
         assert_eq!(resultat.images, 1);
         assert!(resultat.taille * 2 < taille, "{} devrait être bien < {taille}", resultat.taille);
         assert_eq!(largeur_image(&std::fs::read(resultat.chemin.unwrap()).unwrap()), 1400);
+        std::fs::remove_dir_all(&dossier).unwrap();
+    }
+
+    #[test]
+    fn respecte_le_taux_demande() {
+        let dossier = dossier_test("pdf-compression-respect");
+        let (source, taille) = pdf_lourd(&dossier);
+        for taux in [50, 75, 90] {
+            let resultat = compresser(&source, &dossier, taux, None, None).unwrap();
+            let obtenu = 100.0 * (1.0 - resultat.taille as f64 / taille as f64);
+            assert!(resultat.objectif_atteint, "{taux} %");
+            assert!(obtenu >= taux as f64 && obtenu < taux as f64 + 6.0, "{taux} % demandés, {obtenu:.1} % obtenus");
+        }
+        std::fs::remove_dir_all(&dossier).unwrap();
+    }
+
+    #[test]
+    fn un_pdf_sans_image_reste_lisible() {
+        // Rien à réduire : pas d'erreur au taux, mais le résultat dit que l'objectif n'est pas atteint
+        let dossier = dossier_test("pdf-compression-texte");
+        let png = dossier.join("petite.png");
+        RgbImage::from_pixel(20, 20, Rgb([1, 2, 3])).save(&png).unwrap();
+        let mut document = creer_depuis_images(&[png], FormatPage::A4, 0.0).unwrap();
+        let source = sauvegarder(&mut document, &dossier, "texte").unwrap().chemin;
+        let resultat = compresser(&source, &dossier, 95, None, None).unwrap();
+        assert!(!resultat.objectif_atteint);
+        assert_eq!(resultat.images, 0);
         std::fs::remove_dir_all(&dossier).unwrap();
     }
 

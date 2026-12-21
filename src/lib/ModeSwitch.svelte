@@ -3,6 +3,7 @@
   import { ArrowLeftRight, Shrink } from "@lucide/svelte";
   import Segmented from "./Segmented.svelte";
   import type { Mode } from "./fichiers";
+  import { t } from "./i18n.svelte";
 
   interface Props {
     mode: Mode;
@@ -11,10 +12,10 @@
   }
   let { mode, onmode, desactive = false }: Props = $props();
 
-  const options = [
-    { id: "convertir" as const, libelle: "Conversion", icone: ArrowLeftRight },
-    { id: "compresser" as const, libelle: "Compression", icone: Shrink },
-  ];
+  const options = $derived([
+    { id: "convertir" as const, libelle: t("Conversion"), icone: ArrowLeftRight },
+    { id: "compresser" as const, libelle: t("Compression"), icone: Shrink },
+  ]);
 </script>
 
 <span
@@ -22,7 +23,7 @@
   style:--segment-actif={`var(--mode-${mode})`}
   style:--segment-actif-texte={`var(--mode-${mode}-texte)`}
 >
-  <Segmented {options} valeur={mode} onchange={onmode} etiquette="Outil" {desactive} />
+  <Segmented {options} valeur={mode} onchange={onmode} etiquette={t("Outil")} {desactive} />
 </span>
 
 <style>

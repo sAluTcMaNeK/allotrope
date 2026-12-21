@@ -13,6 +13,7 @@
   import QueueFooter from "../QueueFooter.svelte";
   import { recevoirDepots } from "../depot.svelte";
   import { dossierPour } from "../destination.svelte";
+  import { t, tn } from "../i18n.svelte";
   import { analyserImagesPdf, extraireImagesPdf, type ImageTrouvee, type ResultatExtraction } from "./pdf";
 
   interface Props {
@@ -52,11 +53,11 @@
   function recevoir(chemins: string[]) {
     const premier = chemins.find((c) => c.toLowerCase().endsWith(".pdf"));
     if (premier) charger(premier);
-    else erreur = "Déposez un fichier PDF.";
+    else erreur = t("Déposez un fichier PDF.");
   }
 
   async function parcourir() {
-    const choix = await open({ title: "Choisir un PDF", filters: [{ name: "PDF", extensions: ["pdf"] }] });
+    const choix = await open({ title: t("Choisir un PDF"), filters: [{ name: "PDF", extensions: ["pdf"] }] });
     if (choix) await charger(choix);
   }
 
@@ -89,8 +90,8 @@
 </script>
 
 <ToolLayout
-  titre="Extraire les images"
-  description="Récupérez les photos et illustrations d'un PDF, dans leur qualité d'origine."
+  titre={t("Extraire les images")}
+  description={t("Récupérez les photos et illustrations d'un PDF, dans leur qualité d'origine.")}
   {onretour}
 >
   {#if resultat}
@@ -98,17 +99,18 @@
       <span class="coche"><Check size={22} strokeWidth={3} /></span>
       <div class="infos">
         <div class="titre">
-          {resultat.nombre} image{resultat.nombre > 1 ? "s" : ""} enregistrée{resultat.nombre > 1 ? "s" : ""}
-          {resultat.zip ? "dans l'archive" : "dans le dossier"}
+          {resultat.zip
+            ? tn(resultat.nombre, "{n} image enregistrée dans l'archive", "{n} images enregistrées dans l'archive")
+            : tn(resultat.nombre, "{n} image enregistrée dans le dossier", "{n} images enregistrées dans le dossier")}
         </div>
         <div class="meta">
           {resultat.chemin.split(/[\\/]/).pop()}
-          {#if resultat.echecs > 0}· {resultat.echecs} image{resultat.echecs > 1 ? "s" : ""} illisible{resultat.echecs > 1 ? "s" : ""}{/if}
+          {#if resultat.echecs > 0}· {tn(resultat.echecs, "{n} image illisible", "{n} images illisibles")}{/if}
         </div>
       </div>
       <button class="secondaire" onclick={() => resultat && revealItemInDir(resultat.chemin)}>
         <Folder size={16} strokeWidth={2.6} />
-        Afficher
+        {t("Afficher")}
       </button>
     </div>
   {/if}
@@ -118,15 +120,15 @@
 
   {#if !chemin}
     <DepotPdf
-      titre="Glissez un PDF ici"
-      aide="Allotrope affichera toutes ses images : choisissez celles à récupérer."
+      titre={t("Glissez un PDF ici")}
+      aide={t("Allotrope affichera toutes ses images : choisissez celles à récupérer.")}
       formats="PDF"
       onparcourir={parcourir}
     />
   {:else if chargement}
     <div class="attente" role="status">
       <span class="rotation"><LoaderCircle size={22} strokeWidth={2.6} /></span>
-      Recherche des images dans « {nom} »…
+      {t("Recherche des images dans « {nom} »…", { nom })}
     </div>
   {:else}
     <div class="barre">
@@ -134,24 +136,24 @@
         <div class="nom" title={chemin}>{nom}</div>
         <div class="aide">
           {#if images.length === 0}
-            Aucune image trouvée dans ce PDF (le texte et les dessins vectoriels ne sont pas des images).
+            {t("Aucune image trouvée dans ce PDF (le texte et les dessins vectoriels ne sont pas des images).")}
           {:else}
-            {images.length} image{images.length > 1 ? "s" : ""} trouvée{images.length > 1 ? "s" : ""} ·
-            {selection.size} sélectionnée{selection.size > 1 ? "s" : ""}. Cliquez sur une image pour la choisir.
+            {tn(images.length, "{n} image trouvée", "{n} images trouvées")} ·
+            {tn(selection.size, "{n} sélectionnée", "{n} sélectionnées")}. {t("Cliquez sur une image pour la choisir.")}
           {/if}
         </div>
       </div>
       {#if images.length > 0}
         <button class="secondaire" disabled={enCours} onclick={toutBasculer}>
           <CheckCheck size={16} strokeWidth={2.6} />
-          {toutChoisi ? "Tout désélectionner" : "Tout sélectionner"}
+          {toutChoisi ? t("Tout désélectionner") : t("Tout sélectionner")}
         </button>
         <button class="secondaire" disabled={enCours} onclick={() => extraire(true)}>
           <FileArchive size={16} strokeWidth={2.6} />
-          Tout télécharger (ZIP)
+          {t("Tout télécharger (ZIP)")}
         </button>
       {/if}
-      <button class="secondaire" disabled={enCours} onclick={parcourir}>Changer de PDF</button>
+      <button class="secondaire" disabled={enCours} onclick={parcourir}>{t("Changer de PDF")}</button>
     </div>
 
     <div class="grille">
@@ -160,7 +162,7 @@
           class="image"
           class:choisie={selection.has(image.id)}
           aria-pressed={selection.has(image.id)}
-          aria-label={`Image ${image.largeur} × ${image.hauteur}${image.page ? `, page ${image.page}` : ""}`}
+          aria-label={`${t("Image {largeur} × {hauteur}", { largeur: image.largeur, hauteur: image.hauteur })}${image.page ? `, ${t("Page {n}", { n: image.page })}` : ""}`}
           onclick={() => basculer(image.id)}
         >
           <span class="case" aria-hidden="true">
@@ -170,11 +172,11 @@
             {#if image.apercu}
               <img src={image.apercu} alt="" draggable="false" />
             {:else}
-              <span class="sans-apercu"><ImageOff size={28} strokeWidth={2.2} />Aperçu indisponible</span>
+              <span class="sans-apercu"><ImageOff size={28} strokeWidth={2.2} />{t("Aperçu indisponible")}</span>
             {/if}
           </span>
           <span class="legende">
-            {image.page ? `Page ${image.page}` : "Hors page"} · {image.largeur} × {image.hauteur} ·
+            {image.page ? t("Page {n}", { n: image.page }) : t("Hors page")} · {image.largeur} × {image.hauteur} ·
             {image.format.toUpperCase()}
           </span>
         </button>
@@ -186,10 +188,10 @@
     {#if images.length > 0}
       <QueueFooter
         libelle={enCours
-          ? "Enregistrement…"
+          ? t("Enregistrement…")
           : selection.size === 0
-            ? "Choisissez des images"
-            : `Enregistrer ${selection.size} image${selection.size > 1 ? "s" : ""}`}
+            ? t("Choisissez des images")
+            : tn(selection.size, "Enregistrer {n} image", "Enregistrer {n} images")}
         desactive={enCours || selection.size === 0}
         onlancer={() => extraire(false)}
       />

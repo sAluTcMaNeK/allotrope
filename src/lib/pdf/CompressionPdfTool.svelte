@@ -1,6 +1,6 @@
 <!--
   Outil « Compresser un PDF » : allège un ou plusieurs PDF en réencodant leurs images.
-  Mêmes réglages que pour les autres fichiers : taux (curseur) ou taille cible, dimensions maximales.
+  Mêmes réglages que pour les autres fichiers : taux, ou taille cible (niveaux ou curseur), dimensions maximales.
 -->
 <script lang="ts">
   import { onMount } from "svelte";
@@ -11,7 +11,8 @@
   import DepotPdf from "./DepotPdf.svelte";
   import QueueFooter from "../QueueFooter.svelte";
   import CompressionFields from "../CompressionFields.svelte";
-  import { analyserFichiers, formaterTaille, type OptionsCompression } from "../fichiers";
+  import { analyserFichiers, formaterTaille, viseUneTaille, type OptionsCompression } from "../fichiers";
+  import { pourcent, t, tn } from "../i18n.svelte";
   import { reglages } from "../reglages.svelte";
   import { recevoirDepots } from "../depot.svelte";
   import { dossierPour } from "../destination.svelte";
@@ -46,9 +47,7 @@
     message =
       ignores === 0
         ? null
-        : ignores === 1
-          ? "1 fichier ignoré : ce n'est pas un PDF."
-          : `${ignores} fichiers ignorés : ce ne sont pas des PDF.`;
+        : tn(ignores, "1 fichier ignoré : ce n'est pas un PDF.", "{n} fichiers ignorés : ce ne sont pas des PDF.");
     for (const info of pdfs) {
       if (!fichiers.some((f) => f.chemin === info.chemin)) {
         fichiers.push({ chemin: info.chemin, nom: info.nom, taille: info.taille, etat: "attente" });
@@ -59,7 +58,7 @@
   async function parcourir() {
     const choix = await open({
       multiple: true,
-      title: "Choisir les PDF à compresser",
+      title: t("Choisir les PDF à compresser"),
       filters: [{ name: "PDF", extensions: ["pdf"] }],
     });
     if (choix) await ajouter(choix);
@@ -100,43 +99,41 @@
     const taille = formaterTaille(f.taille);
     if (f.etat !== "termine" || !f.resultat) return taille;
     if (!f.resultat.chemin) {
-      return options.type === "taille" ? `${taille} · déjà sous la cible` : `${taille} · aucun gain possible`;
+      return `${taille} · ${viseUneTaille(options) ? t("aucune compression nécessaire") : t("aucun gain possible")}`;
     }
     const gain = Math.round((1 - f.resultat.taille / f.taille) * 100);
-    return `${taille} → ${formaterTaille(f.resultat.taille)} · −${gain} %`;
+    const details = `${taille} → ${formaterTaille(f.resultat.taille)} · −${pourcent(gain)}`;
+    return f.resultat.objectifAtteint ? details : `${details} · ${t("maximum possible pour ce fichier")}`;
   }
 
   onMount(() => recevoirDepots(ajouter));
 </script>
 
 <ToolLayout
-  titre="Compresser un PDF"
-  description="Allégez vos PDF pour les envoyer par e-mail. Le texte reste net : seules les images sont réduites."
+  titre={t("Compresser un PDF")}
+  description={t("Allégez vos PDF pour les envoyer par e-mail. Le texte reste net : seules les images sont réduites.")}
   {onretour}
 >
   {#if message}
     <p class="message">{message}</p>
   {/if}
 
-  <section class="panneau" aria-label="Réglages de compression">
+  <section class="panneau" aria-label={t("Réglages de compression")}>
     <CompressionFields id="pdf" {options} onchange={changerOptions} desactive={enCours} famille="image" />
     <p class="note">
-      {options.type === "taille"
-        ? "La taille cible vise le poids du PDF entier : Allotrope baisse la qualité des images, puis leurs dimensions si besoin."
-        : "Le taux règle la qualité des images (JPEG). Les dimensions maximales s'appliquent aux images du PDF."}
-      Le texte, les polices et les dessins restent intacts.
+      {t("Allotrope baisse la qualité des images, puis leurs dimensions si besoin, jusqu'à atteindre le poids demandé pour le PDF entier. Le texte, les polices et les dessins restent intacts : un PDF sans images ne peut donc presque pas maigrir.")}
     </p>
   </section>
 
   {#if fichiers.length === 0}
     <DepotPdf
-      titre="Glissez vos PDF ici"
-      aide="Vous pouvez en compresser plusieurs à la fois."
+      titre={t("Glissez vos PDF ici")}
+      aide={t("Vous pouvez en compresser plusieurs à la fois.")}
       formats="PDF"
       onparcourir={parcourir}
     />
   {:else}
-    <section class="liste" aria-label="PDF à compresser">
+    <section class="liste" aria-label={t("PDF à compresser")}>
       <h2>PDF <span class="compte">· {fichiers.length}</span></h2>
       {#each fichiers as fichier, index (fichier.chemin)}
         <div class="ligne" class:en-erreur={fichier.etat === "erreur"}>
@@ -151,43 +148,43 @@
           </div>
 
           {#if fichier.etat === "encours"}
-            <div class="etat"><span class="rotation"><LoaderCircle size={16} strokeWidth={2.6} /></span>Compression…</div>
+            <div class="etat"><span class="rotation"><LoaderCircle size={16} strokeWidth={2.6} /></span>{t("Compression…")}</div>
           {:else if fichier.etat === "termine" && fichier.resultat?.chemin}
-            <div class="pastille succes"><Check size={16} strokeWidth={3} />Terminé</div>
+            <div class="pastille succes"><Check size={16} strokeWidth={3} />{t("Terminé")}</div>
             <button
               class="carre"
-              aria-label="Afficher dans le dossier"
+              aria-label={t("Afficher dans le dossier")}
               onclick={() => fichier.resultat?.chemin && revealItemInDir(fichier.resultat.chemin)}
             >
               <Folder size={18} strokeWidth={2.4} />
             </button>
           {:else if fichier.etat === "termine"}
-            <div class="pastille neutre">{options.type === "taille" ? "Déjà sous la cible" : "Déjà optimisé"}</div>
+            <div class="pastille neutre">{viseUneTaille(options) ? t("Déjà sous la cible") : t("Déjà optimisé")}</div>
           {:else if fichier.etat === "erreur"}
-            <div class="etat echec">Échec</div>
+            <div class="etat echec">{t("Échec")}</div>
           {:else}
-            <div class="etat">En attente</div>
+            <div class="etat">{t("En attente")}</div>
           {/if}
 
           {#if fichier.etat !== "encours"}
-            <button class="carre" aria-label={`Retirer ${fichier.nom}`} onclick={() => fichiers.splice(index, 1)}>
+            <button class="carre" aria-label={t("Retirer {nom}", { nom: fichier.nom })} onclick={() => fichiers.splice(index, 1)}>
               <X size={18} strokeWidth={2.4} />
             </button>
           {/if}
         </div>
       {/each}
     </section>
-    <DepotPdf compacte titre="Ajouter d'autres PDF" aide="Glissez-les ici ou parcourez vos dossiers." formats="" onparcourir={parcourir} />
+    <DepotPdf compacte titre={t("Ajouter d'autres PDF")} aide={t("Glissez-les ici ou parcourez vos dossiers.")} formats="" onparcourir={parcourir} />
   {/if}
 
   {#snippet pied()}
     {#if fichiers.length > 0}
       <QueueFooter
         libelle={enCours
-          ? "Compression en cours…"
+          ? t("Compression en cours…")
           : aTraiter.length === 0
-            ? "Rien à compresser"
-            : `Compresser ${aTraiter.length} PDF`}
+            ? t("Rien à compresser")
+            : tn(aTraiter.length, "Compresser {n} PDF", "Compresser {n} PDF ").trim()}
         desactive={enCours || aTraiter.length === 0}
         onlancer={lancer}
       />

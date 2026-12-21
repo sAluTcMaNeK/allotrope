@@ -1,6 +1,6 @@
 [package]
 name = "allotrope"
-version = "0.1.1"
+version = "1.2.0"
 description = "Convertisseur de fichiers tout-en-un, 100 % local"
 authors = ["sAluTcMaNeK"]
 license = "MIT"
@@ -28,6 +28,9 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 tauri-plugin-opener = "2"
 webp = { version = "0.3.1", default-features = false }
 oxipng = { version = "10.2.1", default-features = false, features = ["parallel"] }
+# Compression des PNG : palette de couleurs réduite (MIT) et écriture d'un PNG à palette (MIT ou Apache-2.0)
+color_quant = "1.1"
+png = "0.18"
 resvg = "0.48"
 # Vectorisation (PNG → SVG), licence MIT ou Apache-2.0
 vtracer = "0.6.5"
@@ -37,7 +40,9 @@ tauri-plugin-shell = "2"
 regex = "1"
 rayon = "1"
 base64 = "0.23"
-zip = { version = "9", default-features = false }
+# Word en PDF, sans logiciel externe (Apache-2.0 ; mise en page par Typst). Sans les polices de Typst, inutiles ici.
+office2pdf = { version = "0.12", default-features = false }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 tauri-plugin-single-instance = "2"
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"

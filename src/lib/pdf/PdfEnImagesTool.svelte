@@ -16,6 +16,7 @@
   import Segmented from "../Segmented.svelte";
   import { recevoirDepots } from "../depot.svelte";
   import { dossierPour } from "../destination.svelte";
+  import { pourcent, t, tn } from "../i18n.svelte";
   import { reglages } from "../reglages.svelte";
   import { exporterPages, ouvrirPdf, type FormatPageImage, type ResultatExport } from "./pdf";
 
@@ -30,15 +31,15 @@
     { id: "jpeg" as const, libelle: "JPG" },
     { id: "webp" as const, libelle: "WEBP" },
   ];
-  const RESOLUTIONS = [
-    { id: "72", libelle: "Écran · 72 ppp" },
-    { id: "150", libelle: "Standard · 150 ppp" },
-    { id: "300", libelle: "Impression · 300 ppp" },
-  ];
-  const ENREGISTREMENTS = [
-    { id: "dossier" as const, libelle: "Dossier" },
-    { id: "zip" as const, libelle: "Archive ZIP" },
-  ];
+  const RESOLUTIONS = $derived([
+    { id: "72", libelle: t("Écran · 72 ppp") },
+    { id: "150", libelle: t("Standard · 150 ppp") },
+    { id: "300", libelle: t("Impression · 300 ppp") },
+  ]);
+  const ENREGISTREMENTS = $derived([
+    { id: "dossier" as const, libelle: t("Dossier") },
+    { id: "zip" as const, libelle: t("Archive ZIP") },
+  ]);
 
   let chemin = $state<string | null>(null);
   let pdf = $state.raw<PDFDocumentProxy | null>(null);
@@ -73,7 +74,7 @@
       selection.clear();
       for (let i = 1; i <= nombrePages; i++) selection.add(i);
     } catch (e) {
-      erreur = `Impossible d'ouvrir ce PDF : ${e instanceof Error ? e.message : e}`;
+      erreur = t("Impossible d'ouvrir ce PDF : {erreur}", { erreur: e instanceof Error ? e.message : String(e) });
     } finally {
       chargement = false;
     }
@@ -82,11 +83,11 @@
   function recevoir(chemins: string[]) {
     const premier = chemins.find((c) => c.toLowerCase().endsWith(".pdf"));
     if (premier) charger(premier);
-    else erreur = "Déposez un fichier PDF.";
+    else erreur = t("Déposez un fichier PDF.");
   }
 
   async function parcourir() {
-    const choix = await open({ title: "Choisir un PDF", filters: [{ name: "PDF", extensions: ["pdf"] }] });
+    const choix = await open({ title: t("Choisir un PDF"), filters: [{ name: "PDF", extensions: ["pdf"] }] });
     if (choix) await charger(choix);
   }
 
@@ -125,7 +126,7 @@
         () => annulation,
       );
     } catch (e) {
-      erreur = e === "Annulé" ? "Export annulé : aucun fichier n'a été gardé." : String(e);
+      erreur = e === "Annulé" ? t("Export annulé : aucun fichier n'a été gardé.") : String(e);
     } finally {
       enCours = false;
     }
@@ -141,8 +142,8 @@
 </script>
 
 <ToolLayout
-  titre="PDF en images"
-  description="Transformez chaque page d'un PDF en image, pour l'afficher, la partager ou l'imprimer."
+  titre={t("PDF en images")}
+  description={t("Transformez chaque page d'un PDF en image, pour l'afficher, la partager ou l'imprimer.")}
   {onretour}
 >
   {#if resultat}
@@ -150,13 +151,13 @@
       <span class="coche"><Check size={22} strokeWidth={3} /></span>
       <div class="infos">
         <div class="titre">
-          {resultat.nombre} page{resultat.nombre > 1 ? "s" : ""} exportée{resultat.nombre > 1 ? "s" : ""}
+          {tn(resultat.nombre, "{n} page exportée", "{n} pages exportées")}
         </div>
         <div class="meta">{resultat.chemin.split(/[\\/]/).pop()}</div>
       </div>
       <button class="secondaire" onclick={() => resultat && revealItemInDir(resultat.chemin)}>
         <Folder size={16} strokeWidth={2.6} />
-        Afficher
+        {t("Afficher")}
       </button>
     </div>
   {/if}
@@ -164,37 +165,40 @@
     <p class="erreur" role="alert">{erreur}</p>
   {/if}
 
-  <section class="panneau" aria-label="Réglages de l'export">
+  <section class="panneau" aria-label={t("Réglages de l'export")}>
     <div class="champ">
-      <div class="etiquette">Format</div>
-      <Segmented options={FORMATS} valeur={format} onchange={(f) => (format = f)} etiquette="Format des images" desactive={enCours} />
+      <div class="etiquette">{t("Format")}</div>
+      <Segmented options={FORMATS} valeur={format} onchange={(f) => (format = f)} etiquette={t("Format des images")} desactive={enCours} />
     </div>
     <div class="champ">
-      <div class="etiquette">Résolution</div>
-      <Segmented options={RESOLUTIONS} valeur={resolution} onchange={(r) => (resolution = r)} etiquette="Résolution" desactive={enCours} />
+      <div class="etiquette">{t("Résolution")}</div>
+      <Segmented options={RESOLUTIONS} valeur={resolution} onchange={(r) => (resolution = r)} etiquette={t("Résolution")} desactive={enCours} />
     </div>
     <div class="champ">
-      <div class="etiquette">Enregistrer dans</div>
+      <div class="etiquette">{t("Enregistrer dans")}</div>
       <Segmented
         options={ENREGISTREMENTS}
         valeur={enregistrement}
         onchange={(e) => (enregistrement = e)}
-        etiquette="Enregistrement"
+        etiquette={t("Enregistrer dans")}
         desactive={enCours}
       />
     </div>
     <p class="note">
       {format === "png"
-        ? "PNG : sans perte, idéal pour le texte et les schémas."
-        : `${format === "jpeg" ? "JPG" : "WEBP"} : plus léger, idéal pour les photos (qualité ${reglages.qualite} %, réglable dans les Paramètres).`}
-      Une page A4 à 300 ppp mesure 2480 × 3508 pixels.
+        ? t("PNG : sans perte, idéal pour le texte et les schémas.")
+        : t("{format} : plus léger, idéal pour les photos (qualité {qualite}, réglable dans les Paramètres).", {
+            format: format === "jpeg" ? "JPG" : "WEBP",
+            qualite: pourcent(reglages.qualite),
+          })}
+      {t("Une page A4 à 300 ppp mesure 2480 × 3508 pixels.")}
     </p>
   </section>
 
   {#if !pdf}
     <DepotPdf
-      titre={chargement ? "Ouverture du PDF…" : "Glissez un PDF ici"}
-      aide="Vous choisirez ensuite les pages à transformer en images."
+      titre={chargement ? t("Ouverture du PDF…") : t("Glissez un PDF ici")}
+      aide={t("Vous choisirez ensuite les pages à transformer en images.")}
       formats="PDF"
       onparcourir={parcourir}
     />
@@ -203,24 +207,24 @@
       <div class="fichier">
         <div class="nom" title={chemin}>{nom}</div>
         <div class="aide">
-          {selection.size} page{selection.size > 1 ? "s" : ""} sur {nombrePages} choisie{selection.size > 1 ? "s" : ""}.
-          Cliquez sur une page pour l'ajouter ou la retirer.
+          {tn(selection.size, "{n} page sur {total} choisie.", "{n} pages sur {total} choisies.", { total: nombrePages })}
+          {t("Cliquez sur une page pour l'ajouter ou la retirer.")}
         </div>
       </div>
       <button class="secondaire" disabled={enCours} onclick={toutBasculer}>
         <CheckCheck size={16} strokeWidth={2.6} />
-        {toutChoisi ? "Tout désélectionner" : "Tout sélectionner"}
+        {toutChoisi ? t("Tout désélectionner") : t("Tout sélectionner")}
       </button>
-      <button class="secondaire" disabled={enCours} onclick={parcourir}>Changer de PDF</button>
+      <button class="secondaire" disabled={enCours} onclick={parcourir}>{t("Changer de PDF")}</button>
     </div>
 
     {#if enCours}
       <div class="avancement" role="status">
         <div class="ligne-avancement">
-          <span>Page {Math.min(faites + 1, aExporter)} sur {aExporter}…</span>
+          <span>{t("Page {n} sur {total}…", { n: Math.min(faites + 1, aExporter), total: aExporter })}</span>
           <button class="secondaire" onclick={() => (annulation = true)}>
             <X size={16} strokeWidth={2.6} />
-            Annuler
+            {t("Annuler")}
           </button>
         </div>
         <div class="progression">
@@ -236,7 +240,7 @@
           class="page"
           class:choisie={selection.has(numero)}
           aria-pressed={selection.has(numero)}
-          aria-label={`Page ${numero}`}
+          aria-label={t("Page {n}", { n: numero })}
           disabled={enCours}
           onclick={() => basculer(numero)}
         >
@@ -244,7 +248,7 @@
             {#if selection.has(numero)}<Check size={16} strokeWidth={3} />{/if}
           </span>
           <Miniature document={pdf} {numero} rotation={0} largeur={LARGEUR_MINIATURE} />
-          <span class="legende">Page {numero}</span>
+          <span class="legende">{t("Page {n}", { n: numero })}</span>
         </button>
       {/each}
     </div>
@@ -254,10 +258,10 @@
     {#if pdf}
       <QueueFooter
         libelle={enCours
-          ? "Export en cours…"
+          ? t("Export en cours…")
           : selection.size === 0
-            ? "Choisissez des pages"
-            : `Exporter ${selection.size} page${selection.size > 1 ? "s" : ""}`}
+            ? t("Choisissez des pages")
+            : tn(selection.size, "Exporter {n} page", "Exporter {n} pages")}
         desactive={enCours || selection.size === 0}
         onlancer={exporter}
       />

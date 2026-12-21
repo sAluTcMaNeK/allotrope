@@ -10,8 +10,8 @@
     type ElementFile,
     type FormatSortie,
     type Mode,
-    type TypeCompression,
   } from "./fichiers";
+  import { pourcent, t } from "./i18n.svelte";
   import { EXTENSIONS_DOCUMENT } from "./pdf/pdf";
   import { OUTILS_PDF, type IdOutil } from "./pdf/outils";
   import { PORTABLE } from "./edition";
@@ -19,8 +19,8 @@
   interface Props {
     element: ElementFile;
     mode: Mode;
-    /** Réglage de compression utilisé (pour le message « déjà sous la cible »). */
-    typeCompression: TypeCompression;
+    /** Compression : vrai si l'on vise une taille maximale (pour le message « déjà sous la cible »). */
+    tailleVisee: boolean;
     onformat: (format: FormatSortie) => void;
     onretirer: () => void;
     onouvrir: () => void;
@@ -31,7 +31,7 @@
     /** Ouvre l'outil PDF choisi avec ce fichier. */
     onoutilpdf: (outil: IdOutil) => void;
   }
-  let { element, mode, typeCompression, onformat, onretirer, onouvrir, onapercu, onannuler, onoutilpdf }: Props =
+  let { element, mode, tailleVisee, onformat, onretirer, onouvrir, onapercu, onannuler, onoutilpdf }: Props =
     $props();
 
   const info = $derived(element.info);
@@ -59,13 +59,15 @@
     const resultat = element.resultat;
     if (element.etat === "termine" && resultat) {
       if (resultat.chemin === null) {
-        return typeCompression === "taille" ? `${taille} · aucune compression nécessaire` : `${taille} · aucun gain possible`;
+        return `${taille} · ${tailleVisee ? t("aucune compression nécessaire") : t("aucun gain possible")}`;
       }
       if (mode === "convertir" && element.format) {
         return `${taille} → ${LIBELLES_FORMAT[element.format]} · ${formaterTaille(resultat.taille)}`;
       }
       const gain = Math.round((1 - resultat.taille / info.taille) * 100);
-      return `${taille} → ${formaterTaille(resultat.taille)} · −${gain} %`;
+      const details = `${taille} → ${formaterTaille(resultat.taille)} · −${pourcent(gain)}`;
+      // Le poids demandé n'est pas atteignable sans abîmer le fichier : on le dit plutôt que de laisser croire à une erreur
+      return resultat.objectifAtteint === false ? `${details} · ${t("maximum possible pour ce fichier")}` : details;
     }
     const details = [taille];
     if (info.dimensions) details.push(`${info.dimensions[0]} × ${info.dimensions[1]}`);
@@ -83,15 +85,15 @@
   // Message affiché quand le fichier ne peut pas être traité par l'outil actif
   const indisponible = $derived.by(() => {
     // La version portable n'embarque pas FFmpeg
-    if (PORTABLE && media) return "Disponible dans la version installée";
-    if (info.extension === "pdf") return "Voir les Outils PDF";
-    if (EXTENSIONS_DOCUMENT.includes(info.extension)) return "Voir Outils PDF › Word en PDF";
-    if (!famille) return "Format non pris en charge";
+    if (PORTABLE && media) return t("Disponible dans la version installée");
+    if (info.extension === "pdf") return t("Voir les Outils PDF");
+    if (EXTENSIONS_DOCUMENT.includes(info.extension)) return t("Voir Outils PDF › Word en PDF");
+    if (!famille) return t("Format non pris en charge");
     // Fichier convertible, mais le format demandé pour le lot est déjà le sien
-    if (mode === "convertir" && info.formatsSortie.length > 0) return "Déjà dans ce format";
+    if (mode === "convertir" && info.formatsSortie.length > 0) return t("Déjà dans ce format");
     // WAV, FLAC… : les alléger, c'est les convertir (MP3, M4A, OPUS)
-    if (mode === "compresser" && info.famille === "audio") return "Sans perte : à convertir";
-    return "Pas encore pris en charge";
+    if (mode === "compresser" && info.famille === "audio") return t("Sans perte : à convertir");
+    return t("Pas encore pris en charge");
   });
 </script>
 
@@ -109,7 +111,7 @@
   <div class="infos">
     <div class="nom" title={info.chemin}>{info.nom}</div>
     <div class="meta">{meta}</div>
-    {#if element.etat === "erreur"}
+    {#if element.etat === "erreur" && !annule}
       <div class="erreur" title={element.erreur}>{element.erreur}</div>
     {/if}
   </div>
@@ -118,13 +120,13 @@
     <span class="fleche"><ArrowRight size={20} strokeWidth={2.6} /></span>
     <label class="selecteur">
       <select
-        aria-label="Format de sortie"
+        aria-label={t("Format de sortie")}
         value={element.format ?? ""}
         disabled={element.etat === "encours"}
         onchange={(e) => onformat(e.currentTarget.value as FormatSortie)}
       >
         {#if !element.format}
-          <option value="" disabled>Choisir…</option>
+          <option value="" disabled>{t("Choisir…")}</option>
         {/if}
         {#each info.formatsSortie as format (format)}
           <option value={format}>{LIBELLES_FORMAT[format]}</option>
@@ -135,38 +137,38 @@
   {/if}
 
   {#if dejaOptimise}
-    <div class="pastille neutre">{typeCompression === "taille" ? "Déjà sous la cible" : "Déjà optimisé"}</div>
+    <div class="pastille neutre">{tailleVisee ? t("Déjà sous la cible") : t("Déjà optimisé")}</div>
   {:else if element.etat === "termine"}
     <div class="pastille succes">
       <Check size={16} strokeWidth={3} />
-      Terminé
+      {t("Terminé")}
     </div>
-    <button class="carre" aria-label="Aperçu avant / après" title="Aperçu avant / après" onclick={onapercu}>
+    <button class="carre" aria-label={t("Aperçu avant / après")} title={t("Aperçu avant / après")} onclick={onapercu}>
       <Columns2 size={18} strokeWidth={2.4} />
     </button>
-    <button class="carre" aria-label="Afficher dans le dossier" onclick={onouvrir}>
+    <button class="carre" aria-label={t("Afficher dans le dossier")} onclick={onouvrir}>
       <Folder size={18} strokeWidth={2.4} />
     </button>
   {:else if element.etat === "encours" && media}
-    <div class="etat fort">{pourcentage} %</div>
+    <div class="etat fort">{pourcent(pourcentage)}</div>
   {:else if element.etat === "encours"}
     <div class="etat">
       <span class="rotation"><LoaderCircle size={16} strokeWidth={2.6} /></span>
-      {mode === "convertir" ? "Conversion…" : "Compression…"}
+      {mode === "convertir" ? t("Conversion…") : t("Compression…")}
     </div>
   {:else if annule}
-    <div class="etat">Annulé</div>
+    <div class="etat">{t("Annulé")}</div>
   {:else if element.etat === "erreur"}
-    <div class="etat echec">Échec</div>
+    <div class="etat echec">{t("Échec")}</div>
   {:else if outilsPdf.length > 0}
     <!-- PDF ou document : choix d'un outil PDF, qui s'ouvre avec ce fichier -->
     <label class="selecteur">
       <select
-        aria-label={`Outil PDF pour ${info.nom}`}
+        aria-label={t("Outil PDF pour {nom}", { nom: info.nom })}
         value=""
         onchange={(e) => onoutilpdf(e.currentTarget.value as IdOutil)}
       >
-        <option value="" disabled>Outil PDF…</option>
+        <option value="" disabled>{t("Outil PDF…")}</option>
         {#each outilsPdf as outil (outil.id)}
           <option value={outil.id}>{outil.titre}</option>
         {/each}
@@ -174,15 +176,15 @@
       <span class="chevron"><ChevronDown size={14} strokeWidth={3} /></span>
     </label>
   {:else}
-    <div class="etat">{actif ? "En attente" : indisponible}</div>
+    <div class="etat">{actif ? t("En attente") : indisponible}</div>
   {/if}
 
   {#if element.etat !== "encours"}
-    <button class="carre" aria-label={`Retirer ${info.nom}`} onclick={onretirer}>
+    <button class="carre" aria-label={t("Retirer {nom}", { nom: info.nom })} onclick={onretirer}>
       <X size={18} strokeWidth={2.4} />
     </button>
   {:else if media}
-    <button class="carre" aria-label={`Annuler le traitement de ${info.nom}`} onclick={onannuler}>
+    <button class="carre" aria-label={t("Annuler le traitement de {nom}", { nom: info.nom })} onclick={onannuler}>
       <X size={18} strokeWidth={2.4} />
     </button>
   {/if}
@@ -193,7 +195,7 @@
     <div
       class="progression"
       role="progressbar"
-      aria-label={`Avancement de ${info.nom}`}
+      aria-label={t("Avancement de {nom}", { nom: info.nom })}
       aria-valuemin="0"
       aria-valuemax="100"
       aria-valuenow={pourcentage}

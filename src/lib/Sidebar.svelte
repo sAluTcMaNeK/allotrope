@@ -3,6 +3,7 @@
   import { tick } from "svelte";
   import { FileStack, House, Plus, ShieldCheck, X } from "@lucide/svelte";
   import { LISTE_FAMILLES } from "./fichiers";
+  import { t } from "./i18n.svelte";
   import type { Page } from "./navigation";
   import type { Prereglage } from "./prereglages";
 
@@ -41,7 +42,7 @@
   }
 </script>
 
-<nav class="laterale" aria-label="Navigation principale">
+<nav class="laterale" aria-label={t("Navigation principale")}>
   <div class="groupe">
     <button
       class="element"
@@ -50,13 +51,13 @@
       onclick={() => onnaviguer("accueil")}
     >
       <House size={18} strokeWidth={2.4} />
-      <span class="texte">Accueil</span>
+      <span class="texte">{t("Accueil")}</span>
       {#if compteurs.accueil}<span class="compteur">{compteurs.accueil}</span>{/if}
     </button>
   </div>
 
   <div class="groupe">
-    <div class="sur-titre">Types de fichiers</div>
+    <div class="sur-titre">{t("Types de fichiers")}</div>
     {#each LISTE_FAMILLES as [id, famille] (id)}
       <button
         class="element"
@@ -72,7 +73,7 @@
   </div>
 
   <div class="groupe">
-    <div class="sur-titre">Outils</div>
+    <div class="sur-titre">{t("Outils")}</div>
     <button
       class="element"
       class:actif={page === "pdf"}
@@ -80,12 +81,12 @@
       onclick={() => onnaviguer("pdf")}
     >
       <FileStack size={18} strokeWidth={2.4} />
-      <span class="texte">Outils PDF</span>
+      <span class="texte">{t("Outils PDF")}</span>
     </button>
   </div>
 
   <div class="groupe">
-    <div class="sur-titre">Préréglages</div>
+    <div class="sur-titre">{t("Préréglages")}</div>
     {#each prereglages as prereglage (prereglage.id)}
       <div class="prereglage" class:actif={prereglageActif === prereglage.id}>
         <button
@@ -97,7 +98,7 @@
         </button>
         <button
           class="supprimer"
-          aria-label={`Supprimer le préréglage « ${prereglage.nom} »`}
+          aria-label={t("Supprimer le préréglage « {nom} »", { nom: prereglage.nom })}
           onclick={() => onsupprimer(prereglage.id)}
         >
           <X size={16} strokeWidth={2.6} />
@@ -117,8 +118,8 @@
           bind:this={champ}
           bind:value={nom}
           maxlength="40"
-          placeholder="Nom du préréglage"
-          aria-label="Nom du nouveau préréglage"
+          placeholder={t("Nom du préréglage")}
+          aria-label={t("Nom du nouveau préréglage")}
           onkeydown={(e) => {
             if (e.key === "Escape") saisie = false;
           }}
@@ -130,7 +131,7 @@
     {:else}
       <button class="nouveau" onclick={commencerSaisie}>
         <Plus size={14} strokeWidth={3} />
-        Nouveau préréglage
+        {t("Nouveau préréglage")}
       </button>
     {/if}
   </div>
@@ -138,8 +139,8 @@
   <div class="local">
     <span class="bouclier"><ShieldCheck size={22} strokeWidth={2.4} /></span>
     <div>
-      <div class="local-titre">100 % local</div>
-      <div class="local-texte">Aucun fichier ne quitte votre ordinateur.</div>
+      <div class="local-titre">{t("100 % local")}</div>
+      <div class="local-texte">{t("Aucun fichier ne quitte votre ordinateur.")}</div>
     </div>
   </div>
 </nav>

@@ -2,7 +2,7 @@
   "name": "allotrope",
   "private": true,
   "license": "MIT",
-  "version": "0.1.1",
+  "version": "1.2.0",
   "type": "module",
   "scripts": {
     "predev": "node scripts/copier-pdfjs.mjs && node scripts/telecharger-ffmpeg.mjs",

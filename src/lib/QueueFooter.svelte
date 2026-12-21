@@ -2,6 +2,7 @@
 <script lang="ts">
   import { ArrowRight, Folder } from "@lucide/svelte";
   import { choisirDestination, libelleDestination } from "./destination.svelte";
+  import { t } from "./i18n.svelte";
 
   interface Props {
     /** Texte du bouton principal (« Convertir 3 fichiers », « Fusionner les PDF »…). */
@@ -17,9 +18,9 @@
 <footer class="pied">
   <div class="destination">
     <span class="icone"><Folder size={20} strokeWidth={2.4} /></span>
-    <span class="libelle">Enregistrer dans</span>
+    <span class="libelle">{t("Enregistrer dans")}</span>
     <span class="chemin" title={destination}>{destination}</span>
-    <button class="lien" onclick={choisirDestination}>Modifier</button>
+    <button class="lien" onclick={choisirDestination}>{t("Modifier")}</button>
   </div>
   <button class="principal" disabled={desactive} onclick={onlancer}>
     {libelle}

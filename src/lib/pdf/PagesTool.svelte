@@ -15,6 +15,7 @@
   import QueueFooter from "../QueueFooter.svelte";
   import { recevoirDepots } from "../depot.svelte";
   import { dossierPour } from "../destination.svelte";
+  import { t, tn } from "../i18n.svelte";
   import { assemblerPdf, nomSansExtension, ouvrirPdf, type ResultatPdf as Resultat } from "./pdf";
 
   interface Props {
@@ -47,11 +48,11 @@
   );
 
   const libelleBouton = $derived.by(() => {
-    if (enCours) return "Création du PDF…";
-    if (mode === "reorganiser") return "Enregistrer le PDF";
-    if (aSupprimer === 0) return "Sélectionnez des pages";
-    if (aSupprimer === pages.length) return "Gardez au moins une page";
-    return `Supprimer ${aSupprimer} page${aSupprimer > 1 ? "s" : ""}`;
+    if (enCours) return t("Création du PDF…");
+    if (mode === "reorganiser") return t("Enregistrer le PDF");
+    if (aSupprimer === 0) return t("Sélectionnez des pages");
+    if (aSupprimer === pages.length) return t("Gardez au moins une page");
+    return tn(aSupprimer, "Supprimer {n} page", "Supprimer {n} pages");
   });
   const pret = $derived(
     !enCours && modifie && pages.length > 0 && (mode === "reorganiser" || aSupprimer < pages.length),
@@ -72,7 +73,7 @@
         supprimee: false,
       }));
     } catch (e) {
-      erreur = `Impossible d'ouvrir ce PDF : ${e instanceof Error ? e.message : e}`;
+      erreur = t("Impossible d'ouvrir ce PDF : {erreur}", { erreur: e instanceof Error ? e.message : String(e) });
     } finally {
       chargement = false;
     }
@@ -81,11 +82,11 @@
   function recevoir(chemins: string[]) {
     const premier = chemins.find((c) => c.toLowerCase().endsWith(".pdf"));
     if (premier) charger(premier);
-    else erreur = "Déposez un fichier PDF.";
+    else erreur = t("Déposez un fichier PDF.");
   }
 
   async function parcourir() {
-    const choix = await open({ title: "Choisir un PDF", filters: [{ name: "PDF", extensions: ["pdf"] }] });
+    const choix = await open({ title: t("Choisir un PDF"), filters: [{ name: "PDF", extensions: ["pdf"] }] });
     if (choix) await charger(choix);
   }
 
@@ -257,7 +258,7 @@
       const gardees = pages
         .filter((p) => !p.supprimee)
         .map((p) => ({ source: 0, page: p.numero, rotation: p.rotation % 360 }));
-      const suffixe = mode === "reorganiser" ? "réorganisé" : "pages supprimées";
+      const suffixe = mode === "reorganiser" ? t("réorganisé") : t("pages supprimées");
       resultat = await assemblerPdf(
         [chemin],
         gardees,
@@ -310,16 +311,16 @@
     </div>
     <div class="pied-page">
       <span class="poignee"><GripVertical size={16} strokeWidth={2.4} /></span>
-      <span class="numero">Page {pageGlissee.numero}</span>
+      <span class="numero">{t("Page {n}", { n: pageGlissee.numero })}</span>
     </div>
   </div>
 {/if}
 
 <ToolLayout
-  titre={mode === "reorganiser" ? "Réorganiser les pages" : "Supprimer des pages"}
+  titre={mode === "reorganiser" ? t("Réorganiser les pages") : t("Supprimer des pages")}
   description={mode === "reorganiser"
-    ? "Changez l'ordre des pages d'un PDF et faites-les pivoter."
-    : "Retirez les pages inutiles d'un PDF."}
+    ? t("Changez l'ordre des pages d'un PDF et faites-les pivoter.")
+    : t("Retirez les pages inutiles d'un PDF.")}
   {onretour}
 >
   {#if resultat}
@@ -331,8 +332,8 @@
 
   {#if !pdf}
     <DepotPdf
-      titre={chargement ? "Ouverture du PDF…" : "Glissez un PDF ici"}
-      aide="Les miniatures des pages s'afficheront ici. Le fichier d'origine ne sera pas modifié."
+      titre={chargement ? t("Ouverture du PDF…") : t("Glissez un PDF ici")}
+      aide={t("Les miniatures des pages s'afficheront ici. Le fichier d'origine ne sera pas modifié.")}
       formats="PDF"
       onparcourir={parcourir}
     />
@@ -342,18 +343,22 @@
         <div class="nom" title={chemin}>{nom}</div>
         <div class="aide">
           {#if mode === "reorganiser"}
-            Faites glisser les pages pour changer leur ordre (Échap pour annuler, ou flèches ← → du
-            clavier), et <RotateCw size={13} strokeWidth={2.6} /> pour les faire pivoter.
+            {t("Faites glisser les pages pour changer leur ordre (Échap pour annuler, ou flèches ← → du clavier). Le bouton de chaque page la fait pivoter.")}
           {:else}
-            Cliquez sur les pages à supprimer. {aSupprimer} sur {pages.length} sélectionnée{aSupprimer > 1 ? "s" : ""}.
+            {tn(
+              aSupprimer,
+              "Cliquez sur les pages à supprimer. {n} sur {total} sélectionnée.",
+              "Cliquez sur les pages à supprimer. {n} sur {total} sélectionnées.",
+              { total: pages.length },
+            )}
           {/if}
         </div>
       </div>
       <button class="secondaire" disabled={!modifie || enCours} onclick={retablir}>
         <Undo2 size={16} strokeWidth={2.6} />
-        Rétablir
+        {t("Rétablir")}
       </button>
-      <button class="secondaire" disabled={enCours} onclick={parcourir}>Changer de PDF</button>
+      <button class="secondaire" disabled={enCours} onclick={parcourir}>{t("Changer de PDF")}</button>
     </div>
 
     <div class="grille" class:glissement={glissee !== null} bind:this={grille}>
@@ -365,9 +370,9 @@
           class:selectionnable={mode === "supprimer"}
           data-numero={page.numero}
           role="button"
-          aria-roledescription={mode === "reorganiser" ? "page déplaçable" : undefined}
+          aria-roledescription={mode === "reorganiser" ? t("page déplaçable") : undefined}
           aria-pressed={mode === "supprimer" ? page.supprimee : undefined}
-          aria-label={`Page ${page.numero}`}
+          aria-label={t("Page {n}", { n: page.numero })}
           tabindex="0"
           animate:flip={{ duration: 180 }}
           onpointerdown={(e) => debutGlisser(e, page.numero)}
@@ -391,11 +396,11 @@
             {#if mode === "reorganiser"}
               <span class="poignee"><GripVertical size={16} strokeWidth={2.4} /></span>
             {/if}
-            <span class="numero">Page {page.numero}</span>
+            <span class="numero">{t("Page {n}", { n: page.numero })}</span>
             {#if mode === "reorganiser"}
               <button
                 class="tourner"
-                aria-label={`Faire pivoter la page ${page.numero}`}
+                aria-label={t("Faire pivoter la page {n}", { n: page.numero })}
                 onclick={() => (page.rotation += 90)}
               >
                 <RotateCw size={16} strokeWidth={2.4} />

@@ -5,6 +5,7 @@
 //! on lui donne des documents sources et la liste des pages à garder, dans l'ordre voulu.
 //! Fusionner = toutes les pages de plusieurs documents ; supprimer = garder les autres ; etc.
 
+use crate::tr;
 use crate::conversion::{encoder, enregistrer, extension_de, lire, FormatImage};
 use image::{ImageDecoder, ImageReader};
 use lopdf::{dictionary, Dictionary, Document, Object, ObjectId, Stream};
@@ -52,7 +53,7 @@ pub async fn infos_pdf(chemin: PathBuf) -> Result<InfoPdf, String> {
         Ok(InfoPdf { pages: document.get_pages().len() as u32 })
     })
     .await
-    .map_err(|e| format!("Lecture interrompue : {e}"))?
+    .map_err(|e| tr!("Lecture interrompue : {e}", "Reading interrupted: {e}"))?
 }
 
 /// Contenu brut d'un PDF, pour afficher les miniatures des pages avec pdf.js dans l'interface.
@@ -60,9 +61,9 @@ pub async fn infos_pdf(chemin: PathBuf) -> Result<InfoPdf, String> {
 #[tauri::command]
 pub async fn lire_pdf(chemin: PathBuf) -> Result<tauri::ipc::Response, String> {
     if extension_de(&chemin) != "pdf" {
-        return Err("Ce fichier n'est pas un PDF".into());
+        return Err(tr!("Ce fichier n'est pas un PDF", "This file is not a PDF"));
     }
-    let octets = std::fs::read(&chemin).map_err(|e| format!("Impossible d'ouvrir le PDF : {e}"))?;
+    let octets = std::fs::read(&chemin).map_err(|e| tr!("Impossible d'ouvrir le PDF : {e}", "Cannot open the PDF: {e}"))?;
     Ok(tauri::ipc::Response::new(octets))
 }
 
@@ -79,7 +80,7 @@ pub async fn assembler_pdf(
         sauvegarder(&mut document, &dossier, &nom)
     })
     .await
-    .map_err(|e| format!("Opération interrompue : {e}"))?
+    .map_err(|e| tr!("Opération interrompue : {e}", "Operation interrupted: {e}"))?
 }
 
 /// Format des pages d'un PDF créé à partir d'images.
@@ -107,7 +108,7 @@ pub async fn images_en_pdf(
         sauvegarder(&mut document, &dossier, &nom)
     })
     .await
-    .map_err(|e| format!("Opération interrompue : {e}"))?
+    .map_err(|e| tr!("Opération interrompue : {e}", "Operation interrupted: {e}"))?
 }
 
 // --- Assemblage de pages ---
@@ -117,9 +118,9 @@ pub async fn images_en_pdf(
 pub(crate) fn charger(chemin: &Path) -> Result<Document, String> {
     let nom = chemin.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let document = Document::load(chemin)
-        .map_err(|e| format!("Impossible de lire « {nom} » (fichier abîmé ou protégé ?) : {e}"))?;
+        .map_err(|e| tr!("Impossible de lire « {nom} » (fichier abîmé ou protégé ?) : {e}", "Cannot read “{nom}” (damaged or protected file?): {e}"))?;
     if document.is_encrypted() {
-        return Err(format!("« {nom} » est protégé par un mot de passe"));
+        return Err(tr!("« {nom} » est protégé par un mot de passe", "“{nom}” is password-protected"));
     }
     Ok(document)
 }
@@ -160,7 +161,7 @@ fn recopier_heritage(document: &mut Document, page: ObjectId) -> Result<(), Stri
 /// Construit un nouveau document avec les `pages` choisies, dans l'ordre donné.
 pub fn assembler(sources: &[PathBuf], pages: &[PageChoisie]) -> Result<Document, String> {
     if pages.is_empty() {
-        return Err("Le document produit doit contenir au moins une page".into());
+        return Err(tr!("Le document produit doit contenir au moins une page", "The resulting document must contain at least one page"));
     }
 
     let mut objets: BTreeMap<ObjectId, Object> = BTreeMap::new();
@@ -199,14 +200,14 @@ pub fn assembler(sources: &[PathBuf], pages: &[PageChoisie]) -> Result<Document,
             .get(choix.source)
             .and_then(|p| p.get(&choix.page))
             .copied()
-            .ok_or_else(|| format!("La page {} n'existe pas", choix.page))?;
+            .ok_or_else(|| tr!("La page {} n'existe pas", "Page {} does not exist", choix.page))?;
         if enfants.contains(&Object::Reference(id)) {
-            return Err(format!("La page {} est choisie deux fois", choix.page));
+            return Err(tr!("La page {} est choisie deux fois", "Page {} is selected twice", choix.page));
         }
         let page = objets
             .get_mut(&id)
             .and_then(|o| o.as_dict_mut().ok())
-            .ok_or_else(|| format!("La page {} est illisible", choix.page))?;
+            .ok_or_else(|| tr!("La page {} est illisible", "Page {} is unreadable", choix.page))?;
         page.set("Parent", id_pages);
         if choix.rotation % 360 != 0 {
             let actuelle = page.get(b"Rotate").and_then(Object::as_i64).unwrap_or(0);
@@ -241,7 +242,7 @@ pub fn assembler(sources: &[PathBuf], pages: &[PageChoisie]) -> Result<Document,
 pub(crate) fn sauvegarder(document: &mut Document, dossier: &Path, nom: &str) -> Result<ResultatPdf, String> {
     document.compress();
     let mut octets = Vec::new();
-    document.save_to(&mut octets).map_err(|e| format!("Échec de l'écriture du PDF : {e}"))?;
+    document.save_to(&mut octets).map_err(|e| tr!("Échec de l'écriture du PDF : {e}", "Failed to write the PDF: {e}"))?;
     let chemin = enregistrer(dossier, nom, "pdf", &octets)?;
     Ok(ResultatPdf { chemin, taille: octets.len() as u64, pages: document.get_pages().len() as u32 })
 }
@@ -266,7 +267,7 @@ struct ImagePdf {
 /// les autres formats sont décodés puis compressés sans perte.
 fn preparer_image(chemin: &Path) -> Result<ImagePdf, String> {
     let extension = extension_de(chemin);
-    let octets = std::fs::read(chemin).map_err(|e| format!("Impossible d'ouvrir l'image : {e}"))?;
+    let octets = std::fs::read(chemin).map_err(|e| tr!("Impossible d'ouvrir l'image : {e}", "Cannot open the image: {e}"))?;
 
     if FormatImage::depuis_extension(&extension) == Some(FormatImage::Jpeg) {
         if let Some(image) = jpeg_tel_quel(&octets) {
@@ -355,7 +356,7 @@ fn flux_image(largeur: u32, hauteur: u32, espace: &str, pixels: Vec<u8>) -> Stre
 /// Crée un document avec une image par page.
 pub fn creer_depuis_images(images: &[PathBuf], format_page: FormatPage, marge: f32) -> Result<Document, String> {
     if images.is_empty() {
-        return Err("Ajoutez au moins une image".into());
+        return Err(tr!("Ajoutez au moins une image", "Add at least one image"));
     }
 
     let mut document = Document::with_version("1.7");
@@ -364,7 +365,7 @@ pub fn creer_depuis_images(images: &[PathBuf], format_page: FormatPage, marge: f
 
     for chemin in images {
         let nom = chemin.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let image = preparer_image(chemin).map_err(|e| format!("« {nom} » : {e}"))?;
+        let image = preparer_image(chemin).map_err(|e| tr!("« {nom} » : {e}", "“{nom}”: {e}"))?;
 
         // Taille de l'image en points, puis taille de la page
         let (l_img, h_img) = (

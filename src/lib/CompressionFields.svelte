@@ -1,12 +1,24 @@
 <!--
-  Réglages de compression : par taux (curseur) ou par taille cible, plus les dimensions maximales
-  des images et la définition maximale des vidéos (selon la famille affichée).
-  Utilisé au-dessus de la file d'attente et dans les Paramètres (valeurs par défaut).
+  Réglages de compression, au choix :
+  - par taux : un curseur, « réduire le poids de 40 % » ;
+  - par taille cible : trois niveaux prêts à l'emploi, ou un curseur de taille maximale.
+  Plus les dimensions maximales des images et la définition maximale des vidéos (selon la famille).
+  Utilisé au-dessus de la file d'attente, dans « Compresser un PDF » et dans les Paramètres.
 -->
 <script lang="ts">
   import { ChevronDown } from "@lucide/svelte";
   import Segmented from "./Segmented.svelte";
-  import { HAUTEURS_MAX, TAILLES_MAX, type Famille, type OptionsCompression, type Unite } from "./fichiers";
+  import {
+    HAUTEURS_MAX,
+    NIVEAUX,
+    PALIERS_TAILLE,
+    TAILLES_MAX,
+    formaterTaille,
+    palierProche,
+    type Famille,
+    type OptionsCompression,
+  } from "./fichiers";
+  import { pourcent, t } from "./i18n.svelte";
 
   interface Props {
     options: OptionsCompression;
@@ -22,10 +34,12 @@
   const pourImages = $derived(famille === null || famille === "image");
   const pourVideos = $derived(famille === null || famille === "video");
 
-  const types = [
-    { id: "taux" as const, libelle: "Par taux" },
-    { id: "taille" as const, libelle: "Par taille cible" },
-  ];
+  const types = $derived([
+    { id: "taux" as const, libelle: t("Par taux") },
+    { id: "taille" as const, libelle: t("Par taille cible") },
+  ]);
+
+  const palier = $derived(palierProche(options.tailleCible));
 </script>
 
 <div class="champs">
@@ -33,15 +47,15 @@
     options={types}
     valeur={options.type}
     onchange={(type) => onchange({ type })}
-    etiquette="Mode de compression"
+    etiquette={t("Mode de compression")}
     {desactive}
   />
 
   {#if options.type === "taux"}
     <div class="champ large">
       <div class="ligne">
-        <label class="etiquette" for="{id}-taux">Taux de compression</label>
-        <span class="valeur">{options.taux} %</span>
+        <label class="etiquette" for="{id}-taux">{t("Taux de compression")}</label>
+        <span class="valeur">−{pourcent(options.taux)}</span>
       </div>
       <input
         id="{id}-taux"
@@ -54,69 +68,81 @@
         oninput={(e) => onchange({ taux: Number(e.currentTarget.value) })}
       />
       <div class="ligne legende">
-        <span>Meilleure qualité</span>
-        <span>Fichier plus léger</span>
+        <span>{t("Meilleure qualité")}</span>
+        <span>{t("Fichier plus léger")}</span>
       </div>
     </div>
   {:else}
-    <div class="champ">
-      <label class="etiquette" for="{id}-cible">Taille maximale par fichier</label>
-      <div class="cible">
-        <input
-          id="{id}-cible"
-          class="nombre"
-          type="number"
-          min="1"
-          step="any"
-          value={options.tailleCible}
-          disabled={desactive}
-          onchange={(e) => {
-            const valeur = Number(e.currentTarget.value);
-            if (valeur > 0) onchange({ tailleCible: valeur });
-            else e.currentTarget.value = String(options.tailleCible);
-          }}
-        />
-        <span class="selecteur">
-          <select
-            aria-label="Unité"
-            value={options.unite}
+    <div class="champ entier">
+      <div class="niveaux" role="group" aria-label={t("Niveau de compression")}>
+        {#each NIVEAUX as niveau (niveau.id)}
+          <button
+            class="niveau"
+            class:actif={options.niveau === niveau.id}
+            aria-pressed={options.niveau === niveau.id}
             disabled={desactive}
-            onchange={(e) => onchange({ unite: e.currentTarget.value as Unite })}
+            onclick={() => onchange({ niveau: niveau.id })}
           >
-            <option value="Ko">Ko</option>
-            <option value="Mo">Mo</option>
-          </select>
-          <span class="chevron"><ChevronDown size={14} strokeWidth={3} /></span>
-        </span>
+            {niveau.libelle}
+            <span class="gain">−{pourcent(niveau.taux)}</span>
+          </button>
+        {/each}
+      </div>
+    </div>
+    <div class="champ large" class:inutilise={options.niveau !== null}>
+      <div class="ligne">
+        <label class="etiquette" for="{id}-cible">{t("Ou une taille maximale par fichier")}</label>
+        <span class="valeur">{formaterTaille(options.tailleCible)}</span>
+      </div>
+      <!-- Déplacer (ou cliquer) le curseur remplace le niveau choisi -->
+      <input
+        id="{id}-cible"
+        type="range"
+        min="0"
+        max={PALIERS_TAILLE.length - 1}
+        step="1"
+        value={palier}
+        aria-valuetext={formaterTaille(options.tailleCible)}
+        disabled={desactive}
+        oninput={(e) => onchange({ tailleCible: PALIERS_TAILLE[Number(e.currentTarget.value)], niveau: null })}
+        onclick={() => options.niveau !== null && onchange({ niveau: null })}
+      />
+      <div class="ligne legende">
+        <span>{formaterTaille(PALIERS_TAILLE[0])}</span>
+        <span>{formaterTaille(PALIERS_TAILLE[PALIERS_TAILLE.length - 1])}</span>
       </div>
     </div>
   {/if}
 
   {#if pourImages}
-  <div class="champ">
-    <label class="etiquette" for="{id}-dimensions">{famille ? "Dimensions maximales" : "Images : dimensions max."}</label>
-    <span class="selecteur">
-      <select
-        id="{id}-dimensions"
-        value={String(options.tailleMax)}
-        disabled={desactive}
-        onchange={(e) => {
-          const v = e.currentTarget.value;
-          onchange({ tailleMax: v === "null" ? null : Number(v) });
-        }}
-      >
-        {#each TAILLES_MAX as t (t.libelle)}
-          <option value={String(t.valeur)}>{t.libelle}</option>
-        {/each}
-      </select>
-      <span class="chevron"><ChevronDown size={14} strokeWidth={3} /></span>
-    </span>
-  </div>
+    <div class="champ">
+      <label class="etiquette" for="{id}-dimensions">
+        {famille ? t("Dimensions maximales") : t("Images : dimensions max.")}
+      </label>
+      <span class="selecteur">
+        <select
+          id="{id}-dimensions"
+          value={String(options.tailleMax)}
+          disabled={desactive}
+          onchange={(e) => {
+            const v = e.currentTarget.value;
+            onchange({ tailleMax: v === "null" ? null : Number(v) });
+          }}
+        >
+          {#each TAILLES_MAX as taille (taille.valeur)}
+            <option value={String(taille.valeur)}>{taille.libelle}</option>
+          {/each}
+        </select>
+        <span class="chevron"><ChevronDown size={14} strokeWidth={3} /></span>
+      </span>
+    </div>
   {/if}
 
   {#if pourVideos}
     <div class="champ">
-      <label class="etiquette" for="{id}-definition">{famille ? "Définition maximale" : "Vidéos : définition max."}</label>
+      <label class="etiquette" for="{id}-definition">
+        {famille ? t("Définition maximale") : t("Vidéos : définition max.")}
+      </label>
       <span class="selecteur">
         <select
           id="{id}-definition"
@@ -127,8 +153,8 @@
             onchange({ hauteurMax: v === "null" ? null : Number(v) });
           }}
         >
-          {#each HAUTEURS_MAX as h (h.libelle)}
-            <option value={String(h.valeur)}>{h.libelle}</option>
+          {#each HAUTEURS_MAX as hauteur (hauteur.valeur)}
+            <option value={String(hauteur.valeur)}>{hauteur.libelle}</option>
           {/each}
         </select>
         <span class="chevron"><ChevronDown size={14} strokeWidth={3} /></span>
@@ -157,6 +183,10 @@
     flex: 1 1 260px;
   }
 
+  .champ.entier {
+    flex: 1 1 100%;
+  }
+
   .ligne {
     display: flex;
     justify-content: space-between;
@@ -180,17 +210,72 @@
     color: var(--texte-secondaire);
   }
 
+  /* Un niveau est choisi : le curseur de taille ne sert pas, mais reste utilisable */
+  .inutilise .etiquette,
+  .inutilise .valeur {
+    color: var(--texte-secondaire);
+  }
+
+  .inutilise input[type="range"] {
+    opacity: 0.55;
+  }
+
+  .niveaux {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 12px;
+  }
+
+  .niveau {
+    min-height: 56px;
+    padding: 8px 16px;
+    border-radius: 16px;
+    border: 2px solid var(--ligne-forte);
+    background: var(--abysse);
+    color: var(--givre);
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 800;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition:
+      background var(--transition),
+      border-color var(--transition);
+  }
+
+  .niveau .gain {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--texte-secondaire);
+  }
+
+  .niveau:hover:not(:disabled) {
+    border-color: var(--givre);
+  }
+
+  .niveau.actif {
+    background: var(--mode-compresser);
+    border-color: var(--givre);
+    color: var(--mode-compresser-texte);
+  }
+
+  .niveau.actif .gain {
+    color: var(--mode-compresser-texte);
+  }
+
+  .niveau:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+
   input[type="range"] {
     width: 100%;
     accent-color: var(--mode-compresser);
   }
 
-  .cible {
-    display: flex;
-    gap: 8px;
-  }
-
-  .nombre,
   select {
     height: 44px;
     border-radius: 14px;
@@ -200,16 +285,9 @@
     font-family: inherit;
     font-size: 14px;
     font-weight: 800;
-  }
-
-  .nombre {
-    width: 110px;
-    padding: 0 14px;
-  }
-
-  .nombre:focus {
-    border-color: var(--mode-compresser);
-    outline: none;
+    appearance: none;
+    padding: 0 36px 0 16px;
+    cursor: pointer;
   }
 
   .selecteur {
@@ -218,14 +296,7 @@
     align-items: center;
   }
 
-  select {
-    appearance: none;
-    padding: 0 36px 0 16px;
-    cursor: pointer;
-  }
-
-  select:disabled,
-  .nombre:disabled {
+  select:disabled {
     opacity: 0.6;
     cursor: default;
   }

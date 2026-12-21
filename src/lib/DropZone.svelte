@@ -7,6 +7,7 @@
   import { Folder } from "@lucide/svelte";
   import formes from "../../assets/allotrope-formes.svg";
   import { FAMILLES, LISTE_FAMILLES, type Famille, type Mode } from "./fichiers";
+  import { t } from "./i18n.svelte";
 
   interface Props {
     mode: Mode;
@@ -19,13 +20,13 @@
 
   const familles = $derived(famille ? [FAMILLES[famille]] : LISTE_FAMILLES.map(([, f]) => f));
   const titre = $derived.by(() => {
-    if (survol) return "Déposez pour ajouter";
-    return famille ? `Glissez vos ${FAMILLES[famille].nom} ici` : "Glissez vos fichiers ici";
+    if (survol) return t("Déposez pour ajouter");
+    return famille ? t("Glissez vos {nom} ici", { nom: FAMILLES[famille].nom }) : t("Glissez vos fichiers ici");
   });
   const aide = $derived(
     mode === "convertir"
-      ? "Allotrope détecte le format et vous propose les conversions possibles."
-      : "Allotrope réduit le poids de vos fichiers en gardant leur format.",
+      ? t("Allotrope détecte le format et vous propose les conversions possibles.")
+      : t("Allotrope réduit le poids de vos fichiers en gardant leur format."),
   );
 </script>
 
@@ -37,7 +38,7 @@
   </div>
   <button class="parcourir" onclick={onparcourir}>
     <Folder size={18} strokeWidth={2.6} />
-    Parcourir les fichiers
+    {t("Parcourir les fichiers")}
   </button>
   <div class="formats">
     {#each familles as f (f.libelle)}

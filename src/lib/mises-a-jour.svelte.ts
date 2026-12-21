@@ -4,6 +4,7 @@
 // n'aurait pas été signée avec la clé d'Allotrope est refusée.
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
+import { t } from "./i18n.svelte";
 
 export type EtatMiseAJour =
   | { etape: "inactif" }
@@ -30,7 +31,7 @@ export async function rechercherMiseAJour(discrete = false): Promise<void> {
   } catch (erreur) {
     miseAJour.etat = discrete
       ? { etape: "inactif" }
-      : { etape: "erreur", message: `Impossible de vérifier les mises à jour (${String(erreur)})` };
+      : { etape: "erreur", message: t("Impossible de vérifier les mises à jour ({erreur})", { erreur: String(erreur) }) };
   }
 }
 
@@ -55,6 +56,6 @@ export async function installerMiseAJour(): Promise<void> {
     });
     await relaunch();
   } catch (erreur) {
-    miseAJour.etat = { etape: "erreur", message: `L'installation a échoué (${String(erreur)})` };
+    miseAJour.etat = { etape: "erreur", message: t("L'installation a échoué ({erreur})", { erreur: String(erreur) }) };
   }
 }

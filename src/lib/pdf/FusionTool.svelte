@@ -8,6 +8,7 @@
   import ResultatPdf from "./ResultatPdf.svelte";
   import QueueFooter from "../QueueFooter.svelte";
   import { analyserFichiers, formaterTaille } from "../fichiers";
+  import { t, tn } from "../i18n.svelte";
   import { recevoirDepots } from "../depot.svelte";
   import { dossierPour } from "../destination.svelte";
   import { assemblerPdf, infosPdf, nomSansExtension, type PageChoisie, type ResultatPdf as Resultat } from "./pdf";
@@ -47,9 +48,7 @@
     message =
       ignores === 0
         ? null
-        : ignores === 1
-          ? "1 fichier ignoré : ce n'est pas un PDF."
-          : `${ignores} fichiers ignorés : ce ne sont pas des PDF.`;
+        : tn(ignores, "1 fichier ignoré : ce n'est pas un PDF.", "{n} fichiers ignorés : ce ne sont pas des PDF.");
 
     for (const info of pdfs) {
       if (documents.some((d) => d.chemin === info.chemin)) continue;
@@ -64,7 +63,7 @@
   async function parcourir() {
     const choix = await open({
       multiple: true,
-      title: "Choisir les PDF à fusionner",
+      title: t("Choisir les PDF à fusionner"),
       filters: [{ name: "PDF", extensions: ["pdf"] }],
     });
     if (choix) await ajouter(choix);
@@ -93,7 +92,7 @@
         documents.map((d) => d.chemin),
         pages,
         await dossierPour(documents[0].chemin),
-        `${nomSansExtension(documents[0].chemin)} (fusionné)`,
+        `${nomSansExtension(documents[0].chemin)} (${t("fusionné")})`,
       );
     } catch (e) {
       erreur = String(e);
@@ -111,8 +110,8 @@
 </script>
 
 <ToolLayout
-  titre="Fusionner des PDF"
-  description="Assemblez plusieurs PDF en un seul document, dans l'ordre de votre choix."
+  titre={t("Fusionner des PDF")}
+  description={t("Assemblez plusieurs PDF en un seul document, dans l'ordre de votre choix.")}
   {onretour}
 >
   {#if resultat}
@@ -127,16 +126,16 @@
 
   {#if documents.length === 0}
     <DepotPdf
-      titre="Glissez vos PDF ici"
-      aide="Ajoutez au moins deux documents, puis rangez-les dans l'ordre voulu."
+      titre={t("Glissez vos PDF ici")}
+      aide={t("Ajoutez au moins deux documents, puis rangez-les dans l'ordre voulu.")}
       formats="PDF"
       onparcourir={parcourir}
     />
   {:else}
-    <section class="liste" aria-label="Documents à fusionner">
+    <section class="liste" aria-label={t("Documents à fusionner")}>
       <h2>
-        Documents
-        <span class="compte">· {documents.length} PDF · {totalPages} pages</span>
+        {t("Documents")}
+        <span class="compte">· {documents.length} PDF · {tn(totalPages, "{n} page", "{n} pages")}</span>
       </h2>
       {#each documents as document, index (document.chemin)}
         <LigneFichier
@@ -145,7 +144,7 @@
           couleur="var(--famille-document)"
           texte="var(--abysse)"
           nom={document.nom}
-          meta={`${document.pages === null ? "Lecture…" : `${document.pages} page${document.pages > 1 ? "s" : ""}`} · ${formaterTaille(document.taille)}`}
+          meta={`${document.pages === null ? t("Lecture…") : tn(document.pages, "{n} page", "{n} pages")} · ${formaterTaille(document.taille)}`}
           erreur={document.erreur}
           premier={index === 0}
           dernier={index === documents.length - 1}
@@ -158,8 +157,8 @@
     </section>
     <DepotPdf
       compacte
-      titre="Ajouter d'autres PDF"
-      aide="Glissez-les ici ou parcourez vos dossiers."
+      titre={t("Ajouter d'autres PDF")}
+      aide={t("Glissez-les ici ou parcourez vos dossiers.")}
       formats="PDF"
       onparcourir={parcourir}
     />
@@ -168,7 +167,11 @@
   {#snippet pied()}
     {#if documents.length > 0}
       <QueueFooter
-        libelle={enCours ? "Fusion en cours…" : documents.length < 2 ? "Ajoutez un 2e PDF" : `Fusionner ${documents.length} PDF`}
+        libelle={enCours
+          ? t("Fusion en cours…")
+          : documents.length < 2
+            ? t("Ajoutez un 2e PDF")
+            : t("Fusionner {n} PDF", { n: documents.length })}
         desactive={!pret}
         onlancer={fusionner}
       />

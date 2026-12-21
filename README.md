@@ -3,98 +3,114 @@
 </p>
 
 <p align="center">
-  <strong>Le même contenu, sous toutes ses formes.</strong><br>
-  Convertissez et compressez vos images, vidéos, sons et PDF en un glisser-déposer,<br>
-  sans qu'aucun fichier ne quitte votre ordinateur.
+  <strong>English</strong> · <a href="README.fr.md">Français</a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/sAluTcMaNeK/allotrope/releases/latest"><strong>⬇ Télécharger Allotrope</strong></a>
-  &nbsp;·&nbsp; Gratuit &nbsp;·&nbsp; Windows, macOS, Linux
+  <strong>The same content, in all its forms.</strong><br>
+  Convert and compress your images, videos, audio files and PDFs with a simple drag and drop,<br>
+  and no file ever leaves your computer.
 </p>
 
-<!-- Captures d'écran : déposer les images dans docs/captures/ puis décommenter.
 <p align="center">
-  <img src="docs/captures/accueil.png" alt="Accueil d'Allotrope : zone de dépôt" width="800">
+  <a href="https://github.com/sAluTcMaNeK/allotrope/releases/latest"><strong>⬇ Download Allotrope</strong></a>
+  &nbsp;·&nbsp; Free &nbsp;·&nbsp; Windows, macOS, Linux
+</p>
+
+<!-- Screenshots: put the images in docs/captures/ then uncomment.
+<p align="center">
+  <img src="docs/captures/home.png" alt="Allotrope home screen: drop zone" width="800">
 </p>
 -->
 
-## 100 % local
+## 100% local
 
-Les convertisseurs en ligne envoient vos fichiers sur leurs serveurs. Allotrope fait tout **sur votre
-ordinateur** : vos photos, contrats et vidéos de famille restent sur votre disque. L'application
-fonctionne hors connexion ; internet ne sert qu'à vérifier, si vous le souhaitez, qu'une nouvelle
-version est disponible.
+Online converters send your files to their servers. Allotrope does everything **on your own computer**:
+your photos, contracts and family videos stay on your disk. The app works offline; the internet is only
+used to check for a new version, if you want it to.
 
-## Ce que fait Allotrope
+## What Allotrope does
 
 | | |
 |---|---|
-| **Images** | JPG, PNG, WEBP, TIFF, BMP, GIF, ICO, JPEG XL… Conversion, compression réglable (taux ou taille cible), redimensionnement. **PNG → SVG** : vectorisation d'un logo. |
-| **Vidéo** | MOV, MP4, MKV, WEBM, GIF… Conversion, extraction du son, compression jusqu'à une taille cible (pour un e-mail par exemple), avec suivi en temps réel. |
-| **Audio** | MP3, M4A, OPUS, OGG, FLAC, WAV… Conversion avec suivi de l'avancement. |
-| **Outils PDF** | Fusionner, réorganiser ou supprimer des pages, compresser, extraire les images, PDF en images, PDF en Word / ODT, images en PDF, Word en PDF. |
+| **Images** | JPG, PNG, WEBP, TIFF, BMP, GIF, ICO, JPEG XL… Conversion, compression (percentage, level or target size), resizing. **PNG → SVG**: turn a logo into a vector drawing. |
+| **Video** | MOV, MP4, MKV, WEBM, GIF… Conversion, audio extraction, compression down to a target size (for an email, for example), with live progress. |
+| **Audio** | MP3, M4A, OPUS, OGG, FLAC, WAV… Conversion with live progress. |
+| **PDF tools** | Merge, reorder or delete pages, compress, extract images, PDF to images, PDF to Word, images to PDF, Word to PDF. |
 
-Et aussi :
+And also:
 
-- **Traitement par lots** : déposez des dizaines de fichiers, ils sont traités en parallèle.
-- **Aperçu avant / après** avec le poids gagné.
-- **Préréglages** : enregistrez vos réglages favoris et retrouvez-les en un clic.
-- **Clic droit « Convertir avec Allotrope »** dans l'explorateur Windows.
-- **Vos originaux ne sont jamais modifiés** : chaque traitement crée un nouveau fichier.
-- **Mises à jour automatiques**, signées et vérifiées avant installation (désactivables).
+- **Available in English and French.**
+- **Batch processing**: drop dozens of files, they are processed in parallel.
+- **Before / after preview** showing the space saved.
+- **Presets**: save your favorite settings and reuse them in one click.
+- **“Convert with Allotrope” right-click menu** in Windows Explorer.
+- **Your originals are never changed**: every operation creates a new file.
+- **Automatic updates**, signed and verified before installation (can be turned off).
 
 ## Installation
 
-Téléchargez le fichier correspondant à votre système sur la
-[page de la dernière version](https://github.com/sAluTcMaNeK/allotrope/releases/latest) :
+Download the file for your system from the
+[latest release page](https://github.com/sAluTcMaNeK/allotrope/releases/latest):
 
-| Système | Fichier |
+| System | File |
 |---|---|
-| **Windows 10 et 11** (64 bits) | `Allotrope_…_x64-setup.exe` |
-| **Windows, version portable** | `Allotrope_…_x64_portable.exe` (voir ci-dessous) |
-| **macOS 11 ou plus récent** (Mac à puce Apple : M1, M2…) | `Allotrope_…_aarch64.dmg` |
-| **Linux** (64 bits) | `Allotrope_…_amd64.AppImage` (toutes distributions) |
+| **Windows 10 and 11** (64-bit) | `Allotrope_…_x64-setup.exe` |
+| **Windows, portable version** | `Allotrope_…_x64_portable.exe` (see below) |
+| **macOS 11 or later** (Apple silicon: M1, M2…) | `Allotrope_…_aarch64.dmg` |
+| **Linux** (64-bit) | `Allotrope_…_amd64.AppImage` (all distributions) |
 
-### Version portable (Windows)
+### Portable version (Windows)
 
-Un seul fichier à lancer depuis n'importe où (clé USB, dossier personnel…), sans installation.
-Elle est **plus légère** car elle n'embarque pas FFmpeg : **images et outils PDF uniquement, ni audio ni
-vidéo**. Pas de clic droit dans l'explorateur, et les mises à jour se font en téléchargeant le nouveau
-fichier. Elle est indépendante de la version installée : chacune garde ses propres réglages, rangés
-sur l'ordinateur utilisé.
+A single file you can run from anywhere (USB stick, personal folder…), with nothing to install.
+It is **smaller** because it does not include FFmpeg: **images and PDF tools only, no audio or video**.
+There is no right-click menu in Explorer, and you update it by downloading the new file. It is independent
+from the installed version: each keeps its own settings, stored on the computer you use.
 
-> **Windows affiche « Windows a protégé votre ordinateur » ?** L'installateur n'est pas encore
-> signé par un certificat payant. Cliquez sur *Informations complémentaires*, puis *Exécuter quand même*.
+> **Windows says “Windows protected your PC”?** The installer is not signed with a paid certificate yet.
+> Click *More info*, then *Run anyway*.
 >
-> **macOS refuse d'ouvrir l'application ?** Faites un clic droit sur Allotrope dans le dossier
-> Applications, puis *Ouvrir*.
+> **macOS refuses to open the app?** Right-click Allotrope in the Applications folder, then choose *Open*.
 
-## Questions fréquentes
+## Frequently asked questions
 
-**Faut-il Microsoft Word pour convertir un document en PDF ?**
-Allotrope utilise Word s'il est installé, sinon [LibreOffice](https://fr.libreoffice.org) (gratuit).
-Toutes les autres fonctions marchent sans logiciel supplémentaire.
+**Do I need Microsoft Word to convert a document to PDF, or a PDF to Word?**
+No: Allotrope does both conversions itself, without any additional software.
 
-**Où sont enregistrés les fichiers produits ?**
-Par défaut dans `Documents/Allotrope`. Vous pouvez choisir un autre dossier, ou le dossier d'origine
-de chaque fichier, dans les Paramètres.
+**Will the Word document look exactly like the PDF?**
+Not always. A PDF only contains text placed at coordinates: Allotrope rebuilds paragraphs, headings, lists,
+tables and images, but a complex layout may change. A scanned PDF gives images, not editable text.
 
-**Comment signaler un problème ou proposer une idée ?**
-Ouvrez un [ticket (*issue*)](https://github.com/sAluTcMaNeK/allotrope/issues).
+**What about my old `.doc` or `.odt` documents?**
+Only the modern Word format (`.docx`) is accepted: save them in that format first.
 
-## Composants open source
+**Why doesn't a file always reach the compression I asked for?**
+Allotrope aims for the requested size, but stops before it ruins the file, or when there is nothing left to
+gain (a PDF without images, for example). It then says so next to the result.
 
-Allotrope s'appuie notamment sur [Tauri](https://tauri.app), [Svelte](https://svelte.dev),
-[FFmpeg](https://ffmpeg.org) (build LGPL, livrée comme programme séparé avec sa licence),
+**Where are the new files saved?**
+In `Documents/Allotrope` by default. You can choose another folder, or the original folder of each file,
+in the Settings.
+
+**How do I change the language?**
+Allotrope follows your system language. You can also choose English or French in the Settings.
+
+**How do I report a problem or suggest an idea?**
+Open an [issue](https://github.com/sAluTcMaNeK/allotrope/issues).
+
+## Open source components
+
+Allotrope is built on [Tauri](https://tauri.app), [Svelte](https://svelte.dev),
+[FFmpeg](https://ffmpeg.org) (LGPL build, shipped as a separate program with its license),
 [pdf.js](https://mozilla.github.io/pdf.js/), [vtracer](https://github.com/visioncortex/vtracer),
-[lopdf](https://github.com/J-F-Liu/lopdf), la police Nunito et les icônes [Lucide](https://lucide.dev).
-La liste complète figure dans l'application, rubrique *Paramètres › À propos*.
+[lopdf](https://github.com/J-F-Liu/lopdf), [office2pdf](https://crates.io/crates/office2pdf) and
+[Typst](https://typst.app), the Nunito font and the [Lucide](https://lucide.dev) icons, among others.
+The full list is available in the app, under *Settings › About*.
 
-## Contribuer
+## Contributing
 
-Le guide pour compiler Allotrope et publier une version se trouve dans [DEVELOPPEMENT.md](DEVELOPPEMENT.md).
+The guide to building Allotrope and publishing a release is in [DEVELOPPEMENT.md](DEVELOPPEMENT.md) (in French).
 
-## Licence
+## License
 
-Allotrope est distribué sous [licence MIT](LICENSE).
+Allotrope is released under the [MIT license](LICENSE).
